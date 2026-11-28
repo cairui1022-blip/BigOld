@@ -1,0 +1,6 @@
+{
+  "name": "听大佬的话",
+  "description": "面向投研与产业观察者的全球科技、AI 与能源领袖观点结构化追踪、年限横向对比与原声溯源工作台。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
