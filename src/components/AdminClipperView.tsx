@@ -5,18 +5,29 @@ import {
   Copy,
   ExternalLink,
   Loader2,
-  LogIn,
   Pencil,
   Plus,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api.ts';
+import { compressScreenshotFile } from '../lib/imageUpload.ts';
 import { useAuth } from '../context/AuthContext.tsx';
-import { DOMAIN_TAGS, PLATFORMS, TIME_HORIZONS, VIEWPOINT_TYPES } from '../lib/constants.ts';
+import {
+  DOMAIN_TAGS,
+  LEADER_CATEGORIES,
+  PLATFORMS,
+  TIME_HORIZONS,
+  VERIFICATION_STATUSES,
+  VIEWPOINT_TYPES,
+} from '../lib/constants.ts';
 import {
   formatDateShort,
+  HORIZON_LABELS,
   PLATFORM_LABELS,
+  VERIFICATION_LABELS,
+  VERIFICATION_TEXT_COLORS,
   VIEWPOINT_TYPE_LABELS,
 } from '../lib/format.ts';
 import type {
@@ -24,6 +35,7 @@ import type {
   LeaderRecord,
   PlatformType,
   TimeHorizon,
+  VerificationStatus,
   ViewpointRecord,
   ViewpointType,
 } from '../types/research.ts';
@@ -52,7 +64,7 @@ export function AdminClipperView({
   onSelectEvidence,
   onOpenChatWithLeader,
 }: AdminClipperViewProps) {
-  const { user, signInWithGoogle } = useAuth();
+  const { isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
 
   useEffect(() => {
@@ -64,6 +76,8 @@ export function AdminClipperView({
   const [platform, setPlatform] = useState<PlatformType>('manual');
   const [sourceUrl, setSourceUrl] = useState('');
   const [title, setTitle] = useState('');
+  const [sourceCitation, setSourceCitation] = useState('');
+  const [clipperScreenshotUrl, setClipperScreenshotUrl] = useState('');
   const [publishedAt, setPublishedAt] = useState(new Date().toISOString().slice(0, 10));
   const [rawText, setRawText] = useState('');
   const [ingesting, setIngesting] = useState(false);
@@ -81,11 +95,21 @@ export function AdminClipperView({
   const [curateSearch, setCurateSearch] = useState('');
   const [editingVp, setEditingVp] = useState<ViewpointRecord | null>(null);
   const [editSummary, setEditSummary] = useState('');
+  const [editEvidenceQuote, setEditEvidenceQuote] = useState('');
+  const [editEvidenceTranslation, setEditEvidenceTranslation] = useState('');
+  const [editSourceCitation, setEditSourceCitation] = useState('');
+  const [editSourceUrl, setEditSourceUrl] = useState('');
+  const [editTimestampSec, setEditTimestampSec] = useState('');
+  const [editScreenshotUrl, setEditScreenshotUrl] = useState('');
   const [editPremise, setEditPremise] = useState('');
   const [editDomain, setEditDomain] = useState<DomainTag>('AI与世界模型');
   const [editType, setEditType] = useState<ViewpointType>('prediction');
   const [editHorizon, setEditHorizon] = useState<TimeHorizon>('3y');
   const [editTargetYear, setEditTargetYear] = useState('');
+  const [editVerificationStatus, setEditVerificationStatus] =
+    useState<VerificationStatus>('pending');
+  const [editVerificationNote, setEditVerificationNote] = useState('');
+  const [editVerificationEvidenceUrl, setEditVerificationEvidenceUrl] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [curateError, setCurateError] = useState<string | null>(null);
 
@@ -97,6 +121,7 @@ export function AdminClipperView({
   const [newCategory, setNewCategory] = useState('AI与世界模型');
   const [newXHandle, setNewXHandle] = useState('');
   const [newYtKeywords, setNewYtKeywords] = useState('');
+  const [newAvatarUrl, setNewAvatarUrl] = useState('');
   const [addingLeader, setAddingLeader] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
 
@@ -135,8 +160,8 @@ export function AdminClipperView({
 
   const handleIngest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      setIngestError('请先使用 Google 账号登录，再执行 AI 拆解入库。');
+    if (!isAdmin) {
+      setIngestError('请先完成管理员身份验证，再执行 AI 拆解入库。');
       return;
     }
     setIngesting(true);
@@ -153,6 +178,8 @@ export function AdminClipperView({
         platform,
         sourceUrl: sourceUrl.trim() || undefined,
         title: title.trim() || undefined,
+        sourceCitation: sourceCitation.trim() || undefined,
+        screenshotUrl: clipperScreenshotUrl.trim() || undefined,
         publishedAt,
         rawText: rawText.trim() || undefined,
       });
@@ -170,11 +197,24 @@ export function AdminClipperView({
   const openEditModal = (vp: ViewpointRecord) => {
     setEditingVp(vp);
     setEditSummary(vp.summary);
+    setEditEvidenceQuote(vp.evidenceQuote);
+    setEditEvidenceTranslation(vp.evidenceTranslation ?? '');
+    setEditSourceCitation(vp.sourceCitation ?? '');
+    setEditSourceUrl(vp.source?.sourceUrl ?? '');
+    setEditTimestampSec(
+      vp.videoTimestampSec !== null && vp.videoTimestampSec !== undefined
+        ? String(vp.videoTimestampSec)
+        : ''
+    );
+    setEditScreenshotUrl(vp.screenshotUrl ?? '');
     setEditPremise(vp.reasoningPremise ?? '');
     setEditDomain(vp.domainTag);
     setEditType(vp.viewpointType);
     setEditHorizon(vp.timeHorizon);
     setEditTargetYear(vp.targetYear ? String(vp.targetYear) : '');
+    setEditVerificationStatus(vp.verificationStatus ?? 'pending');
+    setEditVerificationNote(vp.verificationNote ?? '');
+    setEditVerificationEvidenceUrl(vp.verificationEvidenceUrl ?? '');
     setCurateError(null);
   };
 
@@ -185,13 +225,29 @@ export function AdminClipperView({
     setCurateError(null);
     try {
       const parsedYear = editTargetYear.trim() ? Number(editTargetYear.trim()) : null;
+      const parsedTs = editTimestampSec.trim() ? Number(editTimestampSec.trim()) : null;
+      const trimmedSourceUrl = editSourceUrl.trim();
+      const sourceUrlChanged =
+        trimmedSourceUrl &&
+        trimmedSourceUrl !== (editingVp.source?.sourceUrl ?? '') &&
+        /^https?:\/\//i.test(trimmedSourceUrl);
+
       await apiPatch(`/api/viewpoints/${editingVp.id}`, {
         summary: editSummary.trim(),
+        evidenceQuote: editEvidenceQuote.trim(),
+        evidenceTranslation: editEvidenceTranslation.trim() || null,
+        sourceCitation: editSourceCitation.trim() || null,
+        videoTimestampSec: parsedTs !== null && !Number.isNaN(parsedTs) ? parsedTs : null,
+        screenshotUrl: editScreenshotUrl.trim() || null,
+        ...(sourceUrlChanged ? { sourceUrl: trimmedSourceUrl } : {}),
         reasoningPremise: editPremise.trim() || null,
         domainTag: editDomain,
         viewpointType: editType,
         timeHorizon: editHorizon,
         targetYear: editHorizon === 'none' ? null : parsedYear,
+        verificationStatus: editVerificationStatus,
+        verificationNote: editVerificationNote.trim() || null,
+        verificationEvidenceUrl: editVerificationEvidenceUrl.trim() || null,
       });
       setEditingVp(null);
       await loadAllViewpoints();
@@ -216,8 +272,8 @@ export function AdminClipperView({
 
   const handleCreateLeader = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      setSourceError('请先登录 Google 账号再新增大佬配置。');
+    if (!isAdmin) {
+      setSourceError('请先完成管理员身份验证再新增大佬配置。');
       return;
     }
     setAddingLeader(true);
@@ -230,6 +286,7 @@ export function AdminClipperView({
         company: newCompany,
         category: newCategory,
         xHandle: newXHandle || null,
+        avatarUrl: newAvatarUrl.trim() || null,
         youtubeKeywords: newYtKeywords
           .split(',')
           .map((s) => s.trim())
@@ -241,6 +298,7 @@ export function AdminClipperView({
       setNewCompany('');
       setNewXHandle('');
       setNewYtKeywords('');
+      setNewAvatarUrl('');
       onDataChanged();
     } catch (err) {
       setSourceError(err instanceof Error ? err.message : '新增大佬失败');
@@ -304,26 +362,7 @@ export function AdminClipperView({
         </div>
       </div>
 
-      {/* Auth Gate Notice for Write Operations */}
-      {!user && (
-        <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              写操作、Skill 保存与 AI 投喂入库需要登录验证
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              使用 Google 账号登录后即可保存或 AI 提炼大佬 Skill、触发实时拆解入库、编辑纠偏观点及管理监控人物。
-            </p>
-          </div>
-          <button
-            onClick={() => void signInWithGoogle()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 whitespace-nowrap shrink-0 self-start sm:self-auto"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            Google 账号登录
-          </button>
-        </div>
-      )}
+      {/* Admin Auth Guard is handled by standalone /admin portal */}
 
       {/* TAB 0: Leader Skill Configuration */}
       {activeTab === 'skills' && (
@@ -431,10 +470,74 @@ export function AdminClipperView({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="例如：All-In Summit 深度访谈"
+                  placeholder="例如：Lex Fridman Podcast #452 深度访谈"
                   className="w-full h-9 px-3 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
                 />
               </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1.5 block">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  准确出处标注（选填，用于溯源角标）
+                </span>
+                <input
+                  type="text"
+                  value={sourceCitation}
+                  onChange={(e) => setSourceCitation(e.target.value)}
+                  placeholder="例如：NVIDIA GTC 2025 Keynote · 24:10"
+                  className="w-full h-9 px-3 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+                  视频关键帧截图存档（选填，YouTube 留空自动存帧）
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={
+                      clipperScreenshotUrl.startsWith('data:image/')
+                        ? '已选择本地视频截图（待入库）'
+                        : clipperScreenshotUrl
+                    }
+                    onChange={(e) => setClipperScreenshotUrl(e.target.value)}
+                    placeholder="粘贴图片链接或点击右侧上传"
+                    className="flex-1 min-w-0 h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                  />
+                  <label className="inline-flex items-center gap-1 px-2.5 h-9 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    上传
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const dataUrl = await compressScreenshotFile(file);
+                          setClipperScreenshotUrl(dataUrl);
+                        } catch (err) {
+                          setIngestError(err instanceof Error ? err.message : '截图读取失败');
+                        }
+                      }}
+                    />
+                  </label>
+                  {clipperScreenshotUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setClipperScreenshotUrl('')}
+                      className="p-2 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      title="清除截图"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <label className="space-y-1.5 block">
@@ -462,7 +565,7 @@ export function AdminClipperView({
               </span>
               <button
                 type="submit"
-                disabled={ingesting || !user}
+                disabled={ingesting || !isAdmin}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 disabled:opacity-40 transition-opacity whitespace-nowrap shrink-0"
               >
                 {ingesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -610,6 +713,17 @@ export function AdminClipperView({
                         </td>
                         <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           {vp.domainTag} · {VIEWPOINT_TYPE_LABELS[vp.viewpointType]}
+                          {vp.verificationStatus !== 'pending' && (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <span
+                                className={`font-medium ${VERIFICATION_TEXT_COLORS[vp.verificationStatus]}`}
+                              >
+                                {VERIFICATION_LABELS[vp.verificationStatus]}
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                           {vp.targetYear ? `${vp.targetYear}` : '—'} ·{' '}
@@ -619,7 +733,7 @@ export function AdminClipperView({
                           <div className="inline-flex items-center gap-1">
                             <button
                               onClick={() => openEditModal(vp)}
-                              disabled={!user}
+                              disabled={!isAdmin}
                               className="p-1.5 rounded text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
                               title="编辑纠偏"
                             >
@@ -627,7 +741,7 @@ export function AdminClipperView({
                             </button>
                             <button
                               onClick={() => void handleDeleteViewpoint(vp.id)}
-                              disabled={!user}
+                              disabled={!isAdmin}
                               className="p-1.5 rounded text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-35"
                               title="删除误读条目"
                             >
@@ -695,10 +809,11 @@ export function AdminClipperView({
                   onChange={(e) => setNewCategory(e.target.value)}
                   className="h-9 px-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="AI与世界模型">AI与世界模型</option>
-                  <option value="算力与科技巨头">算力与科技巨头</option>
-                  <option value="具身智能与硬件">具身智能与硬件</option>
-                  <option value="能源与基础设施">能源与基础设施</option>
+                  {LEADER_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
                 <input
                   type="text"
@@ -709,13 +824,22 @@ export function AdminClipperView({
                 />
               </div>
 
-              <input
-                type="text"
-                value={newYtKeywords}
-                onChange={(e) => setNewYtKeywords(e.target.value)}
-                placeholder="YouTube 检索词或频道 ID（逗号分隔，如 Lisa Su keynote, AMD Advancing AI）"
-                className="w-full h-9 px-3 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={newYtKeywords}
+                  onChange={(e) => setNewYtKeywords(e.target.value)}
+                  placeholder="YouTube 检索词或 arXiv 作者关键词（逗号分隔）"
+                  className="w-full h-9 px-3 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+                <input
+                  type="url"
+                  value={newAvatarUrl}
+                  onChange={(e) => setNewAvatarUrl(e.target.value)}
+                  placeholder="头像图片 URL（选填，留空自动生成编辑风肖像）"
+                  className="w-full h-9 px-3 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </div>
 
               {sourceError && (
                 <p className="text-xs text-red-700 dark:text-red-300">{sourceError}</p>
@@ -724,7 +848,7 @@ export function AdminClipperView({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={addingLeader || !user}
+                  disabled={addingLeader || !isAdmin}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -737,7 +861,13 @@ export function AdminClipperView({
               {leaders.map((l) => (
                 <div key={l.id} className="px-4 py-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <LeaderAvatar initials={l.avatarInitials} tone={l.avatarTone} size="sm" />
+                    <LeaderAvatar
+                      name={l.name}
+                      avatarUrl={l.avatarUrl}
+                      initials={l.avatarInitials}
+                      tone={l.avatarTone}
+                      size="sm"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {l.name}
@@ -751,7 +881,7 @@ export function AdminClipperView({
                   </div>
                   <button
                     onClick={() => void handleDeleteLeader(l.id)}
-                    disabled={!user}
+                    disabled={!isAdmin}
                     className="p-1.5 rounded text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-35 shrink-0"
                     title="移除该大佬"
                   >
@@ -799,11 +929,11 @@ export function AdminClipperView({
           <form
             onSubmit={handleSaveEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                观点纠偏：{editingVp.leader.name}
+                观点与出处纠偏：{editingVp.leader.name}
               </h3>
               <button
                 type="button"
@@ -819,13 +949,137 @@ export function AdminClipperView({
                 核心观点摘要（50字以内）
               </span>
               <textarea
-                rows={3}
+                rows={2}
                 value={editSummary}
                 onChange={(e) => setEditSummary(e.target.value)}
                 className="w-full p-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 required
               />
             </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                原始文案（原声逐字保留）
+              </span>
+              <textarea
+                rows={3}
+                value={editEvidenceQuote}
+                onChange={(e) => setEditEvidenceQuote(e.target.value)}
+                className="w-full p-2.5 text-xs leading-relaxed rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                required
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                中文参考译文（可选）
+              </span>
+              <textarea
+                rows={2}
+                value={editEvidenceTranslation}
+                onChange={(e) => setEditEvidenceTranslation(e.target.value)}
+                className="w-full p-2.5 text-xs leading-relaxed rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="sm:col-span-2 block space-y-1">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  准确出处标注
+                </span>
+                <input
+                  type="text"
+                  value={editSourceCitation}
+                  onChange={(e) => setEditSourceCitation(e.target.value)}
+                  placeholder="例如：BG2 Pod · Satya Nadella (45:45)"
+                  className="w-full h-9 px-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  视频时间戳（秒）
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={editTimestampSec}
+                  onChange={(e) => setEditTimestampSec(e.target.value)}
+                  placeholder="例如 2745"
+                  className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                原始出处链接 URL
+              </span>
+              <input
+                type="url"
+                value={editSourceUrl}
+                onChange={(e) => setEditSourceUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
+                视频关键帧截图存档（支持本地上传或粘贴链接）
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={
+                    editScreenshotUrl.startsWith('data:image/')
+                      ? '已上传本地截图（点击保存即持久化）'
+                      : editScreenshotUrl
+                  }
+                  onChange={(e) => setEditScreenshotUrl(e.target.value)}
+                  placeholder="https://i.ytimg.com/vi/.../hqdefault.jpg"
+                  className="flex-1 min-w-0 h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                />
+                <label className="inline-flex items-center gap-1 px-2.5 h-9 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0">
+                  <Upload className="w-3.5 h-3.5" />
+                  上传截图
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressScreenshotFile(file);
+                        setEditScreenshotUrl(dataUrl);
+                      } catch (err) {
+                        setCurateError(err instanceof Error ? err.message : '截图读取失败');
+                      }
+                    }}
+                  />
+                </label>
+                {editScreenshotUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setEditScreenshotUrl('')}
+                    className="p-2 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    title="移除截图"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {editScreenshotUrl && (
+                <div className="aspect-video w-48 overflow-hidden rounded border border-slate-200 dark:border-slate-800 bg-slate-950">
+                  <img
+                    src={editScreenshotUrl}
+                    alt="视频截图预览"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+            </div>
 
             <label className="block space-y-1">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -879,7 +1133,7 @@ export function AdminClipperView({
                 >
                   {TIME_HORIZONS.map((h) => (
                     <option key={h} value={h}>
-                      {h}
+                      {HORIZON_LABELS[h]}
                     </option>
                   ))}
                 </select>
@@ -894,6 +1148,60 @@ export function AdminClipperView({
                   disabled={editHorizon === 'none'}
                   placeholder="2029"
                   className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-40"
+                />
+              </label>
+            </div>
+
+            {/* Prediction Track Record Calibration Section */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                预测事后复盘校准（Track Record）
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    核验状态
+                  </span>
+                  <select
+                    value={editVerificationStatus}
+                    onChange={(e) =>
+                      setEditVerificationStatus(e.target.value as VerificationStatus)
+                    }
+                    className="w-full h-9 px-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  >
+                    {VERIFICATION_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {VERIFICATION_LABELS[st]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    公开佐证链接（选填）
+                  </span>
+                  <input
+                    type="url"
+                    value={editVerificationEvidenceUrl}
+                    onChange={(e) => setEditVerificationEvidenceUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  客观事实核验说明（限财报、出货量或产品发布事实）
+                </span>
+                <textarea
+                  rows={2}
+                  value={editVerificationNote}
+                  onChange={(e) => setEditVerificationNote(e.target.value)}
+                  placeholder="例如：截至 2026 Q3，公开财报与供应链数据显示..."
+                  className="w-full p-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 />
               </label>
             </div>

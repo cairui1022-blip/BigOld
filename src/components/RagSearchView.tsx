@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, Loader2, Search, SendHorizontal } from 'luci
 import { apiPost } from '../lib/api.ts';
 import { DOMAIN_TAGS } from '../lib/constants.ts';
 import { formatDateShort } from '../lib/format.ts';
+import { localizeDomain, useLanguage } from '../context/LanguageContext.tsx';
 import type { RagQueryResponse, ViewpointRecord } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
 
@@ -14,11 +15,12 @@ interface RagSearchViewProps {
 const STARTER_QUESTIONS = [
   '2029 年前 AI 规模扩张的最大瓶颈是算力芯片还是电力与电网？各位大佬怎么看？',
   '关于传统 SaaS 软件在 AI 智能体时代是否会消亡，纳德拉、奥特曼与卡帕西有哪些分歧？',
-  '通用人形机器人何时规模化进入工厂和家庭？马斯克、黄仁勋和 Brett Adcock 的时间表对比。',
-  '为什么 Yann LeCun 认为纯大语言模型走不通？他和李飞飞对世界模型的判断有何异同？',
+  '通用人形机器人何时规模化进入工厂和家庭？马斯克、黄仁勋和王兴兴的时间表对比。',
+  '巴菲特、达利欧与杰米·戴蒙如何看待 AI 浪潮下的长期投资护城河与宏观周期？',
 ];
 
 export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewProps) {
+  const { lang, t } = useLanguage();
   const [question, setQuestion] = useState('');
   const [domainTag, setDomainTag] = useState('all');
   const [result, setResult] = useState<RagQueryResponse | null>(null);
@@ -98,10 +100,13 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
     <div className="space-y-6">
       <div className="pb-5 border-b border-slate-200 dark:border-slate-800">
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-          跨大佬自然语言检索（RAG）
+          {t('跨大佬自然语言检索（RAG）', 'Cross-Leader Research Q&A (RAG)')}
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          基于语义向量与关键词混合检索已入库原子观点库，所有结论严格绑定逐字原声角标。
+          {t(
+            '基于语义向量与关键词混合检索已入库原子观点库，所有结论严格绑定逐字原声角标。',
+            'Hybrid semantic + lexical retrieval over verified leader viewpoints, with every claim grounded in clickable verbatim citations.'
+          )}
         </p>
       </div>
 
@@ -117,7 +122,10 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="输入你的产业或投研问题，例如：各位大佬如何判断未来 5 年 AI 电力与核电路线？"
+              placeholder={t(
+                '输入你的产业或投研问题，例如：各位大佬如何判断未来 5 年 AI 电力与核电路线？',
+                'Ask a cross-leader research question, e.g. How do tech and finance CEOs view AI CapEx & energy?'
+              )}
               className="w-full h-10 pl-10 pr-3 text-sm rounded-md bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
             />
           </div>
@@ -126,12 +134,12 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
             value={domainTag}
             onChange={(e) => setDomainTag(e.target.value)}
             className="h-10 px-3 text-xs font-medium rounded-md bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 shrink-0"
-            aria-label="限定检索赛道"
+            aria-label={t('限定检索赛道', 'Limit search domain')}
           >
-            <option value="all">全赛道检索</option>
+            <option value="all">{t('全赛道检索', 'All Domains')}</option>
             {DOMAIN_TAGS.map((tag) => (
               <option key={tag} value={tag}>
-                限定：{tag}
+                {t(`限定：${tag}`, `Domain: ${localizeDomain(tag, lang)}`)}
               </option>
             ))}
           </select>
@@ -146,13 +154,15 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
             ) : (
               <SendHorizontal className="w-3.5 h-3.5" />
             )}
-            {loading ? '检索综合中...' : '发起投研检索'}
+            {loading ? t('检索综合中...', 'Synthesizing...') : t('发起投研检索', 'Ask Leaders')}
           </button>
         </div>
 
         {/* Starter Research Prompts */}
         <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-400 dark:text-slate-500">常用研究提问：</span>
+          <span className="text-slate-400 dark:text-slate-500">
+            {t('常用研究提问：', 'Suggested Questions:')}
+          </span>
           {STARTER_QUESTIONS.map((q, idx) => (
             <button
               key={idx}
@@ -249,6 +259,8 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
                         className="inline-flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100 hover:underline truncate"
                       >
                         <LeaderAvatar
+                          name={c.viewpoint.leader.name}
+                          avatarUrl={c.viewpoint.leader.avatarUrl}
                           initials={c.viewpoint.leader.avatarInitials}
                           tone={c.viewpoint.leader.avatarTone}
                           size="xs"

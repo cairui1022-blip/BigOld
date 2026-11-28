@@ -1,4 +1,5 @@
 import type { CoreValueItem, LeaderSkillConfig } from './schema.ts';
+import { RESEARCH_LEADER_SKILLS } from './seedResearchAndHorizons.ts';
 
 const NOW_ISO = '2026-11-28T00:00:00.000Z';
 
@@ -578,6 +579,13 @@ export function buildDefaultLeaderSkill(leader: {
     return {
       ...curated,
       updatedAt: curated.updatedAt || NOW_ISO,
+    };
+  }
+  const researchCurated = RESEARCH_LEADER_SKILLS[leader.name];
+  if (researchCurated) {
+    return {
+      ...researchCurated,
+      updatedAt: NOW_ISO,
     };
   }
 

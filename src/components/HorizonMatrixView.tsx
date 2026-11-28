@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Scale } from 'lucide-react';
 import { apiGet, apiPost } from '../lib/api.ts';
-import { DOMAIN_TAGS } from '../lib/constants.ts';
+import { DOMAIN_TAGS, type MatrixHorizon } from '../lib/constants.ts';
+import { HORIZON_LABELS, HORIZON_TARGET_LABELS } from '../lib/format.ts';
 import type {
   HorizonMatrixResponse,
   LeaderRecord,
@@ -9,6 +10,7 @@ import type {
   ViewpointRecord,
 } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface HorizonMatrixViewProps {
   leaders: LeaderRecord[];
@@ -18,10 +20,21 @@ interface HorizonMatrixViewProps {
   onStartPkPair: (leaderAId: string, leaderBId: string, domainTag: string) => void;
 }
 
-const HORIZON_TABS: Array<{ key: '3y' | '5y' | '10y'; label: string; year: number }> = [
-  { key: '3y', label: '未来 3 年', year: 2029 },
-  { key: '5y', label: '未来 5 年', year: 2031 },
-  { key: '10y', label: '未来 10 年', year: 2036 },
+type HorizonMode = 'long' | 'short';
+
+const LONG_TERM_TABS: Array<{ key: MatrixHorizon; label: string; sub: string }> = [
+  { key: '1y', label: '未来 1 年', sub: '2027' },
+  { key: '3y', label: '未来 3 年', sub: '2029' },
+  { key: '5y', label: '未来 5 年', sub: '2031' },
+  { key: '10y', label: '未来 10 年', sub: '2036' },
+];
+
+const SHORT_TERM_TABS: Array<{ key: MatrixHorizon; label: string; sub: string }> = [
+  { key: '1m', label: '1 个月', sub: '2026.12' },
+  { key: '3m', label: '3 个月', sub: '2027 Q1' },
+  { key: '6m', label: '6 个月', sub: '2027 Q2' },
+  { key: '9m', label: '9 个月', sub: '2027 Q3' },
+  { key: '12m', label: '12 个月', sub: '2027 Q4' },
 ];
 
 export function HorizonMatrixView({
@@ -31,13 +44,25 @@ export function HorizonMatrixView({
   onOpenLeader,
   onStartPkPair,
 }: HorizonMatrixViewProps) {
-  const [horizon, setHorizon] = useState<'3y' | '5y' | '10y'>('3y');
+  const { t } = useLanguage();
+  const [mode, setMode] = useState<HorizonMode>('long');
+  const [horizon, setHorizon] = useState<MatrixHorizon>('3y');
   const [domain, setDomain] = useState<string>('all');
   const [selectedLeaderIds, setSelectedLeaderIds] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<HorizonMatrixResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [synthesizing, setSynthesizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleModeChange = (nextMode: HorizonMode) => {
+    setMode(nextMode);
+    if (nextMode === 'long' && !LONG_TERM_TABS.some((t) => t.key === horizon)) {
+      setHorizon('1y');
+    }
+    if (nextMode === 'short' && !SHORT_TERM_TABS.some((t) => t.key === horizon)) {
+      setHorizon('3m');
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +123,6 @@ export function HorizonMatrixView({
   };
 
   const openCitationById = (viewpointId: string) => {
-    // Search inside matrix cells first, then fallback to global map
     if (matrix) {
       for (const domainKey of Object.keys(matrix.cells)) {
         for (const lId of Object.keys(matrix.cells[domainKey])) {
@@ -148,26 +172,73 @@ export function HorizonMatrixView({
     );
   };
 
+  const activeTabs = mode === 'long' ? LONG_TERM_TABS : SHORT_TERM_TABS;
+
   return (
     <div className="space-y-6">
-      {/* Header & Horizon Switcher */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-            年限横向对比矩阵
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            横向对齐不同大佬对同一未来节点的战略押注，直击核心共识与关键分歧。
-          </p>
+      {/* Header & Dual-Mode Horizon Switcher */}
+      <div className="flex flex-col gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+              {t('年限横向对比矩阵', 'Horizon Comparison Matrix')}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              {t(
+                '覆盖短期节奏（1/3/6/9/12个月）与长期战略（1/3/5/10年），横向对齐产业与科研大佬的核心共识与分歧。',
+                'Align short-term catalysts (1/3/6/9/12m) and long-term strategies (1/3/5/10y) across industry & research leaders.'
+              )}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 self-start md:self-auto shrink-0">
+            {/* Long-Term vs Short-Term Mode Switcher */}
+            <div
+              className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+              role="group"
+              aria-label={t('长短期视图切换', 'Horizon mode switch')}
+            >
+              <button
+                onClick={() => handleModeChange('long')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  mode === 'long'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {t('长期战略', 'Long-Term')}
+              </button>
+              <button
+                onClick={() => handleModeChange('short')}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  mode === 'short'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {t('短期节奏', 'Short-Term')}
+              </button>
+            </div>
+
+            <button
+              onClick={handleResynthesize}
+              disabled={synthesizing || loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11141B] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${synthesizing ? 'animate-spin' : ''}`} />
+              {synthesizing ? 'AI 研判中...' : 'AI 重新研判'}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 self-start md:self-auto">
+        {/* Specific Horizon Sub-Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           <div
             className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
             role="tablist"
-            aria-label="未来年限维度"
+            aria-label={mode === 'long' ? '长期年限维度' : '短期月度节奏'}
           >
-            {HORIZON_TABS.map((tab) => (
+            {activeTabs.map((tab) => (
               <button
                 key={tab.key}
                 role="tab"
@@ -180,21 +251,12 @@ export function HorizonMatrixView({
                 }`}
               >
                 {tab.label}
-                <span className="font-mono tabular-nums ml-1 text-slate-400 dark:text-slate-500">
-                  {tab.year}
+                <span className="font-mono tabular-nums ml-1.5 text-slate-400 dark:text-slate-500">
+                  {tab.sub}
                 </span>
               </button>
             ))}
           </div>
-
-          <button
-            onClick={handleResynthesize}
-            disabled={synthesizing || loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11141B] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${synthesizing ? 'animate-spin' : ''}`} />
-            {synthesizing ? 'AI 研判中...' : 'AI 重新研判'}
-          </button>
         </div>
       </div>
 
@@ -226,11 +288,11 @@ export function HorizonMatrixView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-500 dark:text-slate-400 shrink-0">
-            同屏对比大佬（勾选 2-6 位，默认展示观点最密集人物）：
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-slate-500 dark:text-slate-400 shrink-0 mr-1">
+            同屏对比大佬（勾选 2-6 位）：
           </span>
-          {leaders.slice(0, 12).map((l) => {
+          {leaders.map((l) => {
             const active = selectedLeaderIds.includes(l.id);
             return (
               <button
@@ -271,7 +333,7 @@ export function HorizonMatrixView({
               核心共识
             </h2>
             <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-              目标节点 {horizon === '3y' ? '2029' : horizon === '5y' ? '2031' : '2036'}
+              {HORIZON_LABELS[horizon]} · {HORIZON_TARGET_LABELS[horizon]}
             </span>
           </div>
           {loading ? (
@@ -282,7 +344,7 @@ export function HorizonMatrixView({
           ) : (
             renderSynthesisList(
               matrix?.synthesis.consensus ?? [],
-              '点击右上角「AI 重新研判」实时提炼当前赛道与年限的核心共识。'
+              '点击右上角「AI 重新研判」实时提炼当前赛道与时间维度的核心共识。'
             )
           )}
         </section>
@@ -293,7 +355,7 @@ export function HorizonMatrixView({
               主要分歧
             </h2>
             <span className="text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-400">
-              点击角标溯源原声
+              点击角标溯源原声或论文
             </span>
           </div>
           {loading ? (
@@ -332,6 +394,8 @@ export function HorizonMatrixView({
                         <LeaderAvatar
                           initials={leader.avatarInitials}
                           tone={leader.avatarTone}
+                          name={leader.name}
+                          avatarUrl={leader.avatarUrl}
                           size="xs"
                         />
                         <div className="min-w-0">
@@ -406,7 +470,15 @@ export function HorizonMatrixView({
                                     {vp.summary}
                                   </p>
                                   <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                                    {vp.targetYear && <span>{vp.targetYear}</span>}
+                                    <span>{HORIZON_LABELS[vp.timeHorizon]}</span>
+                                    {vp.source?.platform === 'paper' && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="text-indigo-700 dark:text-indigo-400">
+                                          论文
+                                        </span>
+                                      </>
+                                    )}
                                     <span aria-hidden="true">·</span>
                                     <span className="group-hover:text-blue-600 dark:group-hover:text-blue-400">
                                       溯源
@@ -424,7 +496,7 @@ export function HorizonMatrixView({
               ) : (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-xs text-slate-500">
-                    当前年限与筛选条件下暂无已入库观点。
+                    当前时间维度与筛选条件下暂无已入库观点。
                   </td>
                 </tr>
               )}

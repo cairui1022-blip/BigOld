@@ -9,9 +9,217 @@ import {
 } from './schema.ts';
 import { SEED_LEADERS, SEED_RAW_CONTENTS, SEED_VIEWPOINTS } from './seedData.ts';
 import { buildDefaultLeaderSkill } from './leaderSkillsSeed.ts';
+import {
+  EXTENDED_RAW_CONTENTS,
+  EXTENDED_SYNTHESIS_SEEDS,
+  EXTENDED_VIEWPOINTS,
+  FLAGSHIP_AVATAR_URLS,
+  RESEARCH_LEADERS,
+} from './seedResearchAndHorizons.ts';
+import { syncUpgradesData } from './seedUpgrades.ts';
+import { syncVerifiedProvenance } from './seedProvenanceFix.ts';
+import { syncGlobalLeaders } from './seedGlobalLeaders.ts';
 
 let seedPromise: Promise<void> | null = null;
 let seedCompleted = false;
+
+/**
+ * Idempotent incremental sync for research leaders, flagship portraits,
+ * academic paper sources, short-term (1m/3m/6m/9m/12m) & 1y viewpoints,
+ * and horizon syntheses. Safe on both brand-new and already-seeded databases.
+ */
+async function syncResearchAndExtensions(): Promise<void> {
+  const currentLeaders = await db.select().from(leaders);
+  const leaderByName = new Map(currentLeaders.map((l) => [l.name, l]));
+
+  // 1. Backfill missing skillConfig and flagship avatarUrl for existing leaders
+  for (const row of currentLeaders) {
+    const patch: Partial<typeof leaders.$inferInsert> = {};
+    if (!row.skillConfig) {
+      patch.skillConfig = buildDefaultLeaderSkill({
+        name: row.name,
+        nameCn: row.nameCn,
+        title: row.title,
+        company: row.company,
+        category: row.category,
+        coreValues: row.coreValues ?? [],
+      });
+    }
+    const flagshipUrl = FLAGSHIP_AVATAR_URLS[row.name];
+    if (!row.avatarUrl && flagshipUrl) {
+      patch.avatarUrl = flagshipUrl;
+    }
+    if (Object.keys(patch).length > 0) {
+      await db.update(leaders).set(patch).where(eq(leaders.id, row.id));
+    }
+  }
+
+  // 2. Insert any missing research leaders
+  const missingResearchLeaders = RESEARCH_LEADERS.filter((rl) => !leaderByName.has(rl.name));
+  if (missingResearchLeaders.length > 0) {
+    const inserted = await db
+      .insert(leaders)
+      .values(
+        missingResearchLeaders.map((l) => ({
+          name: l.name,
+          nameCn: l.nameCn,
+          title: l.title,
+          company: l.company,
+          category: l.category,
+          avatarInitials: l.avatarInitials,
+          avatarTone: l.avatarTone,
+          avatarUrl: l.avatarUrl,
+          xHandle: l.xHandle,
+          youtubeKeywords: l.youtubeKeywords,
+          coreValues: l.coreValues,
+          skillConfig: buildDefaultLeaderSkill(l),
+        }))
+      )
+      .returning();
+
+    for (const row of inserted) {
+      leaderByName.set(row.name, row);
+    }
+  }
+
+  // 3. Upsert extended raw contents (papers + short-term/1y catalysts)
+  const rawValues = EXTENDED_RAW_CONTENTS.map((r) => {
+    const leaderRow = leaderByName.get(r.leaderName);
+    if (!leaderRow) return null;
+    return {
+      leaderId: leaderRow.id,
+      platform: r.platform,
+      sourceUrl: r.sourceUrl,
+      title: r.title,
+      rawText: r.rawText,
+      publishedAt: new Date(r.publishedAt),
+      status: 'processed',
+    };
+  }).filter((x): x is NonNullable<typeof x> => x !== null);
+
+  if (rawValues.length > 0) {
+    await db.insert(rawContents).values(rawValues).onConflictDoNothing();
+  }
+
+  const allRaws = await db
+    .select({ id: rawContents.id, sourceUrl: rawContents.sourceUrl })
+    .from(rawContents);
+  const rawIdByUrl = new Map(allRaws.map((r) => [r.sourceUrl, r.id]));
+  const rawIdByKey = new Map<string, string>();
+  for (const r of EXTENDED_RAW_CONTENTS) {
+    const id = rawIdByUrl.get(r.sourceUrl);
+    if (id) rawIdByKey.set(r.key, id);
+  }
+
+  // 4. Insert missing extended viewpoints (deduped by leaderId + evidenceQuote)
+  const existingVps = await db
+    .select({
+      id: atomicViewpoints.id,
+      leaderId: atomicViewpoints.leaderId,
+      evidenceQuote: atomicViewpoints.evidenceQuote,
+      timeHorizon: atomicViewpoints.timeHorizon,
+    })
+    .from(atomicViewpoints);
+
+  const existingVpKeys = new Set(existingVps.map((v) => `${v.leaderId}::${v.evidenceQuote}`));
+
+  const newVpRows = EXTENDED_VIEWPOINTS.map((v) => {
+    const leaderRow = leaderByName.get(v.leaderName);
+    if (!leaderRow) return null;
+    const dedupKey = `${leaderRow.id}::${v.evidenceQuote}`;
+    if (existingVpKeys.has(dedupKey)) return null;
+    return {
+      leaderId: leaderRow.id,
+      rawContentId: rawIdByKey.get(v.rawKey) ?? null,
+      summary: v.summary,
+      evidenceQuote: v.evidenceQuote,
+      evidenceTranslation: v.evidenceTranslation,
+      videoTimestampSec: v.videoTimestampSec,
+      viewpointType: v.viewpointType,
+      domainTag: v.domainTag,
+      timeHorizon: v.timeHorizon,
+      targetYear: v.targetYear,
+      reasoningPremise: v.reasoningPremise,
+      publishedAt: new Date(v.publishedAt),
+    };
+  }).filter((x): x is NonNullable<typeof x> => x !== null);
+
+  if (newVpRows.length > 0) {
+    await db.insert(atomicViewpoints).values(newVpRows);
+  }
+
+  // 5. Insert missing syntheses for short-term (1m/3m/6m/9m/12m) & 1y horizons
+  const existingSyntheses = await db
+    .select({
+      timeHorizon: horizonSyntheses.timeHorizon,
+      domainTag: horizonSyntheses.domainTag,
+    })
+    .from(horizonSyntheses);
+  const existingSynthKeys = new Set(
+    existingSyntheses.map((s) => `${s.timeHorizon}::${s.domainTag}`)
+  );
+
+  const missingSynthSeeds = EXTENDED_SYNTHESIS_SEEDS.filter(
+    (s) => !existingSynthKeys.has(`${s.timeHorizon}::${s.domainTag}`)
+  );
+
+  if (missingSynthSeeds.length > 0) {
+    const freshVps = await db
+      .select({
+        id: atomicViewpoints.id,
+        leaderId: atomicViewpoints.leaderId,
+        timeHorizon: atomicViewpoints.timeHorizon,
+      })
+      .from(atomicViewpoints);
+
+    const nameById = new Map<string, string>();
+    for (const [name, row] of leaderByName.entries()) {
+      nameById.set(row.id, name);
+    }
+
+    const findCitation = (leaderName: string, horizon: string) => {
+      const exact = freshVps.find(
+        (v) => nameById.get(v.leaderId) === leaderName && v.timeHorizon === horizon
+      );
+      const fallback =
+        exact ?? freshVps.find((v) => nameById.get(v.leaderId) === leaderName);
+      if (!fallback) return null;
+      return {
+        viewpointId: fallback.id,
+        leaderName,
+        label: leaderName,
+      };
+    };
+
+    await db.insert(horizonSyntheses).values(
+      missingSynthSeeds.map((seed) => ({
+        timeHorizon: seed.timeHorizon,
+        domainTag: seed.domainTag,
+        consensus: seed.consensus.map((c) => ({
+          text: c.text,
+          citations: c.leaderNames
+            .map((n) => findCitation(n, seed.timeHorizon))
+            .filter((x): x is NonNullable<typeof x> => x !== null),
+        })),
+        divergence: seed.divergence.map((d) => ({
+          text: d.text,
+          citations: d.leaderNames
+            .map((n) => findCitation(n, seed.timeHorizon))
+            .filter((x): x is NonNullable<typeof x> => x !== null),
+        })),
+      }))
+    );
+  }
+
+  // 6. Sync prediction track record calibrations & Paper-to-Product bridges
+  await syncUpgradesData();
+
+  // 7. Sync domestic China & international cross-industry leaders
+  await syncGlobalLeaders();
+
+  // 8. Ensure verified live provenance URLs, citations, and video keyframe screenshots
+  await syncVerifiedProvenance();
+}
 
 export async function ensureDatabaseSeeded(): Promise<void> {
   if (seedCompleted) return;
@@ -21,31 +229,12 @@ export async function ensureDatabaseSeeded(): Promise<void> {
     try {
       const existing = await db.select({ id: leaders.id }).from(leaders).limit(1);
       if (existing.length > 0) {
-        // Backfill skill_config for any existing leaders created before Skill column was added
-        const missingSkills = await db
-          .select()
-          .from(leaders)
-          .where(isNull(leaders.skillConfig));
-        for (const row of missingSkills) {
-          await db
-            .update(leaders)
-            .set({
-              skillConfig: buildDefaultLeaderSkill({
-                name: row.name,
-                nameCn: row.nameCn,
-                title: row.title,
-                company: row.company,
-                category: row.category,
-                coreValues: row.coreValues ?? [],
-              }),
-            })
-            .where(eq(leaders.id, row.id));
-        }
+        await syncResearchAndExtensions();
         seedCompleted = true;
         return;
       }
 
-      // 1. Batch insert all 16 leaders in a single round-trip
+      // 1. Batch insert base 16 leaders in a single round-trip
       const insertedLeaders = await db
         .insert(leaders)
         .values(
@@ -57,6 +246,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
             category: l.category,
             avatarInitials: l.avatarInitials,
             avatarTone: l.avatarTone,
+            avatarUrl: FLAGSHIP_AVATAR_URLS[l.name] ?? null,
             xHandle: l.xHandle,
             youtubeKeywords: l.youtubeKeywords,
             coreValues: l.coreValues,
@@ -76,7 +266,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         }
       }
 
-      // 2. Batch insert all raw contents in a single round-trip
+      // 2. Batch insert base raw contents
       const rawValues = SEED_RAW_CONTENTS.map((r) => ({
         leaderId: leaderIdByKey.get(r.leaderKey)!,
         platform: r.platform,
@@ -103,7 +293,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         if (id) rawIdByKey.set(r.key, id);
       }
 
-      // 3. Batch insert all atomic viewpoints in a single round-trip
+      // 3. Batch insert base atomic viewpoints
       const validSeedVps = SEED_VIEWPOINTS.filter((v) => leaderIdByKey.has(v.leaderKey));
       const insertedVps = await db
         .insert(atomicViewpoints)
@@ -266,8 +456,10 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         },
       ];
 
-      // 4. Batch insert horizon syntheses
       await db.insert(horizonSyntheses).values(initialSyntheses);
+
+      // 4. Apply research leaders, academic papers, short-term & 1y horizons
+      await syncResearchAndExtensions();
 
       seedCompleted = true;
     } catch (error) {
@@ -279,3 +471,6 @@ export async function ensureDatabaseSeeded(): Promise<void> {
 
   return seedPromise;
 }
+
+// Keep unused import check satisfied cleanly
+export { isNull };

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookmarkPlus,
   Check,
   ChevronDown,
   Copy,
@@ -7,6 +8,7 @@ import {
   Scale,
   Search,
   SlidersHorizontal,
+  Star,
 } from 'lucide-react';
 import { apiGet } from '../lib/api.ts';
 import { DOMAIN_TAGS } from '../lib/constants.ts';
@@ -14,30 +16,40 @@ import {
   formatDateShort,
   formatMarkdownCitation,
   formatTimestampSec,
+  HORIZON_LABELS,
   PLATFORM_LABELS,
+  VERIFICATION_LABELS,
+  VERIFICATION_TEXT_COLORS,
   VIEWPOINT_TYPE_LABELS,
 } from '../lib/format.ts';
+import { localizeDomain, useLanguage } from '../context/LanguageContext.tsx';
+import { useResearchWorkspace } from '../context/ResearchWorkspaceContext.tsx';
 import type { LeaderRecord, ViewpointRecord } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
+import { WeeklyDigestPanel } from './WeeklyDigestPanel.tsx';
 
 interface PulseFeedViewProps {
   leaders: LeaderRecord[];
+  allViewpointsMap: Map<string, ViewpointRecord>;
   onSelectEvidence: (vp: ViewpointRecord) => void;
   onOpenLeader: (leaderId: string) => void;
   onStartPk: (leaderId: string, domainTag: string) => void;
-  onGoToClipper: () => void;
 }
 
 export function PulseFeedView({
   leaders,
+  allViewpointsMap,
   onSelectEvidence,
   onOpenLeader,
   onStartPk,
-  onGoToClipper,
 }: PulseFeedViewProps) {
+  const { followedLeaderIds, followedDomains, openSaveToNotebook } = useResearchWorkspace();
+  const { lang, t } = useLanguage();
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [days, setDays] = useState<number | null>(30);
   const [domain, setDomain] = useState<string>('all');
   const [viewpointType, setViewpointType] = useState<string>('all');
+  const [platformFilter, setPlatformFilter] = useState<string>('all');
   const [selectedLeaderIds, setSelectedLeaderIds] = useState<string[]>([]);
   const [leaderDropdownOpen, setLeaderDropdownOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -55,6 +67,7 @@ export function PulseFeedView({
     if (days !== null) params.set('days', String(days));
     if (domain !== 'all') params.set('domain', domain);
     if (viewpointType !== 'all') params.set('type', viewpointType);
+    if (platformFilter !== 'all') params.set('platform', platformFilter);
     if (selectedLeaderIds.length > 0) params.set('leaderIds', selectedLeaderIds.join(','));
 
     apiGet<{ viewpoints: ViewpointRecord[] }>(`/api/viewpoints?${params.toString()}`)
@@ -71,21 +84,29 @@ export function PulseFeedView({
     return () => {
       cancelled = true;
     };
-  }, [days, domain, viewpointType, selectedLeaderIds]);
+  }, [days, domain, viewpointType, platformFilter, selectedLeaderIds]);
+
+  const hasWatchlist = followedLeaderIds.length > 0 || followedDomains.length > 0;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return viewpoints;
-    return viewpoints.filter(
-      (v) =>
+    return viewpoints.filter((v) => {
+      if (watchlistOnly && hasWatchlist) {
+        const matchLeader = followedLeaderIds.includes(v.leader.id);
+        const matchDomain = followedDomains.includes(v.domainTag);
+        if (!matchLeader && !matchDomain) return false;
+      }
+      if (!q) return true;
+      return (
         v.summary.toLowerCase().includes(q) ||
         v.evidenceQuote.toLowerCase().includes(q) ||
         (v.reasoningPremise ?? '').toLowerCase().includes(q) ||
         v.leader.name.toLowerCase().includes(q) ||
         (v.leader.nameCn ?? '').toLowerCase().includes(q) ||
         v.leader.company.toLowerCase().includes(q)
-    );
-  }, [viewpoints, search]);
+      );
+    });
+  }, [viewpoints, search, watchlistOnly, hasWatchlist, followedLeaderIds, followedDomains]);
 
   const toggleLeader = (id: string) => {
     setSelectedLeaderIds((prev) =>
@@ -109,10 +130,13 @@ export function PulseFeedView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-            近期异动流
+            {t('近期异动流', 'Pulse Feed')}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            追踪全球 16 位科技、AI 与能源领袖最新公开表态，每条判断均绑定逐字原声与时间锚点。
+            {t(
+              `追踪国内外 ${leaders.length || 35} 位科技、能源、制造、金融与前沿科研领袖最新公开表态及核心论文，每条判断均绑定逐字证据。`,
+              `Track ${leaders.length || 35} global & China leaders across AI, energy, EVs, finance, internet & academia — every viewpoint verified with verbatim primary evidence.`
+            )}
           </p>
         </div>
 
@@ -120,12 +144,12 @@ export function PulseFeedView({
         <div
           className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto shrink-0"
           role="group"
-          aria-label="时间范围筛选"
+          aria-label={t('时间范围筛选', 'Time range filter')}
         >
           {[
-            { label: '近 7 天', value: 7 },
-            { label: '近 30 天', value: 30 },
-            { label: '全部记录', value: null },
+            { label: t('近 7 天', '7 Days'), value: 7 },
+            { label: t('近 30 天', '30 Days'), value: 30 },
+            { label: t('全部记录', 'All Time'), value: null },
           ].map((opt) => (
             <button
               key={opt.label}
@@ -142,6 +166,14 @@ export function PulseFeedView({
         </div>
       </div>
 
+      {/* Weekly Consensus-Shift Briefing & Watchlist Config */}
+      <WeeklyDigestPanel
+        leaders={leaders}
+        allViewpointsMap={allViewpointsMap}
+        onSelectEvidence={onSelectEvidence}
+        onOpenLeader={onOpenLeader}
+      />
+
       {/* Multi-Dimensional Filter Bar */}
       <div className="space-y-3">
         {/* Domain Tabs */}
@@ -154,7 +186,7 @@ export function PulseFeedView({
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80'
             }`}
           >
-            全部维度
+            {t('全部维度', 'All Domains')}
           </button>
           {DOMAIN_TAGS.map((tag) => (
             <button
@@ -166,7 +198,7 @@ export function PulseFeedView({
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80'
               }`}
             >
-              {tag}
+              {localizeDomain(tag, lang)}
             </button>
           ))}
         </div>
@@ -179,22 +211,64 @@ export function PulseFeedView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="检索观点摘要、关键词、原声证据或大佬姓名..."
+              placeholder={t(
+                '检索观点摘要、关键词、原声证据或大佬姓名...',
+                'Search summaries, verbatim quotes, keywords or leaders...'
+              )}
               className="w-full h-9 pl-9 pr-3 text-xs rounded-md bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/25"
             />
           </div>
 
           <select
+            value={platformFilter}
+            onChange={(e) => setPlatformFilter(e.target.value)}
+            className="h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600/25 shrink-0"
+            aria-label={t('按信源类型筛选', 'Filter by source platform')}
+          >
+            <option value="all">{t('全部信源', 'All Sources')}</option>
+            <option value="paper">{t('学术论文 / arXiv', 'Academic Papers / arXiv')}</option>
+            <option value="youtube">{t('YouTube 访谈', 'YouTube Interviews')}</option>
+            <option value="x">X (Twitter)</option>
+            <option value="news">{t('官方发布 / 股东信', 'Official / Letters')}</option>
+          </select>
+
+          <select
             value={viewpointType}
             onChange={(e) => setViewpointType(e.target.value)}
             className="h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600/25 shrink-0"
-            aria-label="按观点性质筛选"
+            aria-label={t('按观点性质筛选', 'Filter by viewpoint type')}
           >
-            <option value="all">全部性质</option>
-            <option value="prediction">趋势预测</option>
-            <option value="value">底层价值观</option>
-            <option value="judgment">现状判断</option>
+            <option value="all">{t('全部性质', 'All Types')}</option>
+            <option value="prediction">{t('趋势预测', 'Forecasts')}</option>
+            <option value="value">{t('底层价值观', 'Core Values')}</option>
+            <option value="judgment">{t('现状判断', 'Judgments')}</option>
           </select>
+
+          <button
+            onClick={() => setWatchlistOnly((w) => !w)}
+            className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+              watchlistOnly
+                ? 'border-amber-500 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                : 'bg-white dark:bg-[#11141B] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+            }`}
+            title={
+              hasWatchlist
+                ? t('仅展示已关注大佬或赛道的观点', 'Show followed leaders/domains only')
+                : t('请先在上方简报「订阅配置」或大佬主页关注人物', 'Follow leaders or domains first')
+            }
+          >
+            <Star
+              className={`w-3.5 h-3.5 ${
+                watchlistOnly ? 'fill-amber-500 text-amber-500' : 'text-slate-400'
+              }`}
+            />
+            {t('仅看关注', 'Watchlist')}
+            {hasWatchlist && (
+              <span className="font-mono tabular-nums text-[11px] opacity-80">
+                ({followedLeaderIds.length + followedDomains.length})
+              </span>
+            )}
+          </button>
 
           {/* Leader Multi-Select Popover */}
           <div className="relative shrink-0">
@@ -245,6 +319,8 @@ export function PulseFeedView({
                           <LeaderAvatar
                             initials={leader.avatarInitials}
                             tone={leader.avatarTone}
+                            name={leader.name}
+                            avatarUrl={leader.avatarUrl}
                             size="xs"
                           />
                           <span className="truncate font-medium">{leader.name}</span>
@@ -287,10 +363,13 @@ export function PulseFeedView({
         ) : filtered.length === 0 ? (
           <div className="py-16 px-6 text-center space-y-3">
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              当前筛选条件下暂无符合条件的观点记录
+              {t('当前筛选条件下暂无符合条件的观点记录', 'No matching viewpoints under current filters')}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              你可以放宽时间范围至「近 30 天 / 全部记录」，或在投喂中心粘贴最新访谈触发 AI 拆解入库。
+              {t(
+                '你可以放宽时间范围至「近 30 天 / 全部记录」或清空关键词筛选。',
+                'Try broadening the time range to Last 30 Days / All Time or clearing filters.'
+              )}
             </p>
             <div className="pt-2 flex items-center justify-center gap-2.5">
               <button
@@ -298,18 +377,14 @@ export function PulseFeedView({
                   setDays(null);
                   setDomain('all');
                   setViewpointType('all');
+                  setPlatformFilter('all');
                   setSelectedLeaderIds([]);
+                  setWatchlistOnly(false);
                   setSearch('');
                 }}
                 className="px-3.5 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
-                重置筛选
-              </button>
-              <button
-                onClick={onGoToClipper}
-                className="px-3.5 py-2 text-xs font-medium rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90"
-              >
-                前往手动投喂
+                {t('重置筛选', 'Reset Filters')}
               </button>
             </div>
           </div>
@@ -332,6 +407,8 @@ export function PulseFeedView({
                         <LeaderAvatar
                           initials={vp.leader.avatarInitials}
                           tone={vp.leader.avatarTone}
+                          name={vp.leader.name}
+                          avatarUrl={vp.leader.avatarUrl}
                           size="xs"
                         />
                         <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:underline">
@@ -345,7 +422,7 @@ export function PulseFeedView({
                         /
                       </span>
                       <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {vp.domainTag}
+                        {localizeDomain(vp.domainTag, lang)}
                       </span>
                       <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
                         ·
@@ -353,13 +430,14 @@ export function PulseFeedView({
                       <span className="text-slate-600 dark:text-slate-400">
                         {VIEWPOINT_TYPE_LABELS[vp.viewpointType]}
                       </span>
-                      {vp.targetYear && (
+                      {vp.timeHorizon !== 'none' && (
                         <>
                           <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
                             ·
                           </span>
                           <span className="font-mono tabular-nums font-semibold text-blue-700 dark:text-blue-400">
-                            目标 {vp.targetYear}
+                            {HORIZON_LABELS[vp.timeHorizon]}
+                            {vp.targetYear ? ` (${vp.targetYear})` : ''}
                           </span>
                         </>
                       )}
@@ -374,9 +452,28 @@ export function PulseFeedView({
                           <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          <span
+                            className={`font-mono tabular-nums ${
+                              vp.source.platform === 'paper'
+                                ? 'text-indigo-700 dark:text-indigo-400 font-medium'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
                             {PLATFORM_LABELS[vp.source.platform]}
                             {ts ? ` ${ts}` : ''}
+                          </span>
+                        </>
+                      )}
+                      {vp.verificationStatus !== 'pending' && (
+                        <>
+                          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                            ·
+                          </span>
+                          <span
+                            className={`font-medium ${VERIFICATION_TEXT_COLORS[vp.verificationStatus]}`}
+                            title={vp.verificationNote ?? undefined}
+                          >
+                            复盘：{VERIFICATION_LABELS[vp.verificationStatus]}
                           </span>
                         </>
                       )}
@@ -396,16 +493,44 @@ export function PulseFeedView({
                         推演前提：{vp.reasoningPremise}
                       </p>
                     )}
+
+                    {/* Optional Factual Track Record Note */}
+                    {vp.verificationStatus !== 'pending' && vp.verificationNote && (
+                      <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                        <span
+                          className={`font-medium ${VERIFICATION_TEXT_COLORS[vp.verificationStatus]}`}
+                        >
+                          [{VERIFICATION_LABELS[vp.verificationStatus]}]
+                        </span>{' '}
+                        {vp.verificationNote}
+                      </p>
+                    )}
                   </div>
 
                   {/* Action Controls */}
-                  <div className="flex items-center gap-2 shrink-0 lg:pt-1">
+                  <div className="flex items-center gap-1.5 shrink-0 lg:pt-1">
                     <button
                       onClick={() => onSelectEvidence(vp)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                     >
                       <FileSearch className="w-3.5 h-3.5" />
                       原声溯源
+                    </button>
+                    <button
+                      onClick={() =>
+                        openSaveToNotebook({
+                          itemType: 'viewpoint',
+                          viewpointId: vp.id,
+                          viewpoint: vp,
+                          title: `${vp.leader.name}：${vp.summary}`,
+                          excerpt: `${vp.summary}\n原声证据：“${vp.evidenceQuote}”`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      title="收入个人研报本"
+                    >
+                      <BookmarkPlus className="w-3.5 h-3.5" />
+                      收藏
                     </button>
                     <button
                       onClick={() => handleCopy(vp)}

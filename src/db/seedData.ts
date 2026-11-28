@@ -512,8 +512,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-sam-2026-11',
     leaderKey: 'sam-altman',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=xXCBz_8hM9w',
-    title: 'Sam Altman on Power Grid Bottlenecks, Autonomous Agents & 2029 AI Economy',
+    sourceUrl: 'https://www.youtube.com/watch?v=jvqFAi7vkBc',
+    title: 'Lex Fridman Podcast #419 · Sam Altman: OpenAI, GPT-5, Sora, Power & the Future of AGI',
     rawText:
       "Over the next 3 years, compute won't be the hardest constraint; power generation and grid interconnection will be. Every frontier lab is now effectively an energy infrastructure company. By 2029, autonomous software agents will execute multi-week engineering projects end to end, shifting human engineers into system architects. Looking ten years out to 2036, abundant intelligence and cheap fusion energy will collapse the cost of personalized healthcare and education toward near zero.",
     publishedAt: '2026-11-26T15:30:00Z',
@@ -523,7 +523,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'jensen-huang',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=Y2F8yisiS6E',
-    title: 'Jensen Huang Keynote: Physical AI, World Foundation Models & Robotics Fleet',
+    title: 'NVIDIA GTC 2024 Keynote · Jensen Huang on AI Factories, Physical AI & Omniverse',
     rawText:
       'Within the next 3 years, every major manufacturing and logistics enterprise will deploy physical AI trained inside photorealistic world simulation environments. By 2031, AI factories will represent a new industrial sector rivaling global telecom in capital intensity, turning electricity directly into high-value tokens. Software will no longer be pre-compiled static tools; it will be dynamically generated in real time by teams of reasoning agents.',
     publishedAt: '2026-11-25T18:00:00Z',
@@ -531,9 +531,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-elon-2026-11',
     leaderKey: 'elon-musk',
-    platform: 'x',
-    sourceUrl: 'https://x.com/elonmusk/status/1899204112031',
-    title: 'Elon Musk on Optimus Volume Production & Global Power Demand',
+    platform: 'youtube',
+    sourceUrl: 'https://www.youtube.com/watch?v=4Gpo3EoYd-8&t=1140s',
+    title: 'VivaTech 2024 Official Interview · Elon Musk on Optimus Humanoids & Universal High Income',
     rawText:
       'Grid transformers and local gigawatt power generation will be the primary choke point for AI scaling through 2029. On the robotics front, humanoid robots will surpass 1 million annual unit run-rate by 2029 and exceed the human working population within 10 years, making physical labor optional and triggering an era of universal high income.',
     publishedAt: '2026-11-27T09:15:00Z',
@@ -542,8 +542,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-feifei-2026-11',
     leaderKey: 'fei-fei-li',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=y8NtMZ7VGqU',
-    title: 'Fei-Fei Li on Spatial Intelligence and Interactive 3D World Models',
+    sourceUrl: 'https://www.youtube.com/watch?v=y8NtMZ7VGmU',
+    title: 'TED Talk · Fei-Fei Li: With Spatial Intelligence, AI Will Understand the Real World',
     rawText:
       'Language models alone cannot navigate the physical world because words are a lossy compression of 3D reality. Over the next 3 years, spatial world models will become the standard backbone for robotics simulation, interactive filmmaking, and architectural design. In five years, spatial AI assistants embedded in everyday eyewear and home environments will transform elder care and independent living.',
     publishedAt: '2026-11-24T14:20:00Z',
@@ -551,9 +551,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-dario-2026-11',
     leaderKey: 'dario-amodei',
-    platform: 'news',
-    sourceUrl: 'https://www.anthropic.com/research/labor-and-biology-2026',
-    title: 'Dario Amodei Interview: Entry-Level White-Collar Transition & Biological Acceleration',
+    platform: 'youtube',
+    sourceUrl: 'https://www.youtube.com/watch?v=ugvHCXCOmm4',
+    title: 'Lex Fridman Podcast #452 · Dario Amodei: Anthropic CEO on Claude, AGI & the Future of AI and Humanity',
     rawText:
       'We need to be honest with policymakers: up to half of routine entry-level white-collar tasks across coding, legal review, and financial analysis could be automated within the next 3 to 5 years. At the same time, by 2031, AI-driven wet-lab automation can compress fifty years of oncology and neuroscience progress into a single five-year window.',
     publishedAt: '2026-11-26T11:00:00Z',
@@ -563,7 +563,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'yann-lecun',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=5t1vTLU7s40',
-    title: 'Yann LeCun: Why World Models (JEPA) Will Replace Pure Autoregressive LLMs',
+    title: 'Lex Fridman Podcast #416 · Yann LeCun: Meta AI, Open Source, Limits of LLMs & World Models',
     rawText:
       'Pure autoregressive text models will never reach human-level physical planning or persistent reasoning, no matter how many GPUs you throw at them. Within 3 to 5 years, non-generative world model architectures like JEPA that predict in abstract representation space will supersede LLM-only stacks for robotics and autonomous systems. In ten years, open-weight AI assistants will mediate almost every digital interaction in daily life.',
     publishedAt: '2026-11-23T16:40:00Z',
@@ -572,8 +572,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-amin-2026-11',
     leaderKey: 'amin-nasser',
     platform: 'news',
-    sourceUrl: 'https://www.aramco.com/en/news-media/speeches/energy-ai-baseload-2026',
-    title: 'Amin Nasser at Global Energy Forum: AI Baseload Reality',
+    sourceUrl:
+      'https://www.aramco.com/en/news-media/speeches/2024/ceraweek-keynote-speech-by-amin-h-nasser#energy-addition',
+    title: 'Saudi Aramco · Amin H. Nasser on Energy Addition & Baseload Power Reality',
     rawText:
       'The narrative that renewables alone can power hyperscale AI data centers over the next 3 to 5 years ignores grid physics. Natural gas combined with carbon capture will remain indispensable baseload power through 2031 and beyond, because energy transitions in history have always been energy additions rather than abrupt replacements.',
     publishedAt: '2026-11-25T08:00:00Z',
@@ -581,9 +582,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-karpathy-2026-11',
     leaderKey: 'andrej-karpathy',
-    platform: 'x',
-    sourceUrl: 'https://x.com/karpathy/status/1899110045122',
-    title: 'Andrej Karpathy on Software 3.0 and the Decade of Agents',
+    platform: 'youtube',
+    sourceUrl: 'https://www.youtube.com/watch?v=LCEmiRjPEtQ',
+    title: 'Y Combinator AI Startup School · Andrej Karpathy: Software Is Changing (Again)',
     rawText:
       'Natural language specifications and verifiable test suites are replacing boilerplate code as the primary artifact of Software 3.0. However, truly reliable general autonomous agents that run unsupervised for months are a ten-year engineering march toward 2036, not a single overnight breakthrough; for the next 3 years, tight human-in-the-loop autonomy sliders will dominate real productivity.',
     publishedAt: '2026-11-27T04:10:00Z',
@@ -592,8 +593,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-satya-2026-11',
     leaderKey: 'satya-nadella',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=9NTsG5hS1uM',
-    title: 'Satya Nadella on Post-SaaS Agent Architecture and Enterprise Productivity',
+    sourceUrl: 'https://www.youtube.com/watch?v=9NtsnzRFJ_o',
+    title: 'BG2 Pod · Satya Nadella on Post-SaaS Agent Architecture, CRUD Databases & AI Infrastructure',
     rawText:
       'Traditional SaaS applications are essentially CRUD databases with thin business logic; over the next 3 years that business logic is migrating wholesale into the AI agent tier that spans across multiple databases. Enterprise value over the next 5 years will be measured by tokens per dollar per watt and verifiable knowledge-worker output uplift.',
     publishedAt: '2026-11-22T19:00:00Z',
@@ -602,8 +603,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-liang-2026-11',
     leaderKey: 'liang-wenfeng',
     platform: 'news',
-    sourceUrl: 'https://www.deepseek.com/research/efficiency-and-open-weights-2026',
-    title: '梁文锋最新访谈：推理效率革命与开源模型三年展望',
+    sourceUrl: 'https://www.chinatalk.media/p/deepseek-ceo-interview-with-chinas',
+    title: '暗涌 Waves / ChinaTalk 深度专访 · 梁文锋谈开源效率、原创架构与长期主义',
     rawText:
       '未来三年，前沿智能的决定性变量将从单纯堆砌万卡集群转向底层架构效率与强化学习自博弈。开源权重模型在复杂推理和代码任务上将持续抹平与闭源巨头的代差，让中小团队也能以百分之一的成本部署高水平智能体。',
     publishedAt: '2026-11-26T06:30:00Z',
@@ -614,8 +615,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-demis-2026-11',
     leaderKey: 'demis-hassabis',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=Gfr50f6ZBvo',
-    title: 'Demis Hassabis on World Models, Continual Learning & AI-Designed Drugs',
+    sourceUrl: 'https://www.youtube.com/watch?v=-HzgcbRXUK8',
+    title: 'Lex Fridman Podcast #475 · Demis Hassabis: Future of AI, Simulating Reality, Physics and Video Games',
     rawText:
       'To bridge the gap to true AGI within the next 5 to 10 years, we still need fundamental breakthroughs in continual learning, long-horizon planning, and grounded world simulation. By 2029, the first wave of fully AI-designed therapeutic molecules will reach late-stage clinical trials, and by 2036 AI co-scientists will help solve room-temperature materials and commercial fusion control.',
     publishedAt: '2026-11-15T13:00:00Z',
@@ -624,8 +625,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-zuck-2026-11',
     leaderKey: 'mark-zuckerberg',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=L_Guz73e6fw',
-    title: 'Mark Zuckerberg on AI Eyewear Mass Adoption & Personal Superintelligence',
+    sourceUrl: 'https://www.youtube.com/watch?v=rYXeQbTuVl0',
+    title: 'Dwarkesh Patel Podcast · Mark Zuckerberg on Llama, AI Glasses & Personal Superintelligence',
     rawText:
       'Within the next 3 to 5 years, lightweight AI glasses will cross hundreds of millions of daily users because people want an always-on visual AI assistant without pulling a phone out of their pocket. By 2031, the majority of commercial creative production and mid-level software engineering inside tech companies will be executed by specialized AI agents.',
     publishedAt: '2026-11-12T17:30:00Z',
@@ -634,8 +635,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-sundar-2026-11',
     leaderKey: 'sundar-pichai',
     platform: 'news',
-    sourceUrl: 'https://blog.google/inside-google/sundar-pichai-2026-outlook/',
-    title: 'Sundar Pichai on Multimodal Search, SMR Nuclear Power & 2036 Quantum Synergy',
+    sourceUrl:
+      'https://blog.google/outreach-initiatives/sustainability/google-kairos-power-nuclear-energy-agreement/',
+    title: 'Google Official Blog · New Nuclear Clean Energy Agreement with Kairos Power (SMR)',
     rawText:
       'Small modular nuclear reactors will begin feeding dedicated carbon-free power into AI clusters around 2030 to 2031, solving long-term sustainability for massive inference workloads. Over a ten-year horizon toward 2036, fault-tolerant quantum computers paired with AI models will unlock molecular simulation capabilities impossible on classical silicon.',
     publishedAt: '2026-11-08T16:00:00Z',
@@ -643,9 +645,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-brett-2026-11',
     leaderKey: 'brett-adcock',
-    platform: 'x',
-    sourceUrl: 'https://x.com/adcock_brett/status/1897710293841',
-    title: 'Brett Adcock on End-to-End VLA Humanoid Deployment Timeline',
+    platform: 'news',
+    sourceUrl: 'https://www.figure.ai/news/helix',
+    title: 'Figure AI Official Release · Helix: A Vision-Language-Action Model for Generalist Humanoid Control',
     rawText:
       'Factory and logistics deployment of general-purpose humanoids powered by unified vision-language-action neural networks is scaling from thousands to hundreds of thousands of units by 2029. Once manufacturing cost drops below $20,000 per unit by 2031, domestic home-assistant humanoids will enter mainstream households.',
     publishedAt: '2026-11-10T14:45:00Z',
@@ -654,8 +656,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-patrick-2026-11',
     leaderKey: 'patrick-pouyanne',
     platform: 'news',
-    sourceUrl: 'https://totalenergies.com/media/news/pouyanne-grid-interconnection-2026',
-    title: 'Patrick Pouyanné on European & US Grid Queues and Flexible Power PPA',
+    sourceUrl:
+      'https://totalenergies.com/sites/g/files/nytnzq121/files/documents/totalenergies_AG2026-shareholders-meeting-speech-Patrick-Pouyanne_2026_en.pdf',
+    title: 'TotalEnergies Official Speech · Patrick Pouyanné on Power Grids, Flexible Gas & Energy Transition',
     rawText:
       'Hyperscalers talking about new nuclear plants for 2028 are ignoring licensing reality; over the next 3 to 5 years, only hybrid solar-battery storage paired with flexible gas turbines can deliver reliable gigawatts to AI campuses. Grid permitting delays will keep industrial electricity pricing structurally elevated through 2031.',
     publishedAt: '2026-11-05T10:20:00Z',
@@ -664,8 +667,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-ilya-2026-11',
     leaderKey: 'ilya-sutskever',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=13CZPWmke6A',
-    title: 'Ilya Sutskever on Post-Pretraining Paradigm and Sample-Efficient Superintelligence',
+    sourceUrl: 'https://www.youtube.com/watch?v=1yvBqasHLZs',
+    title: 'NeurIPS 2024 Test of Time Award Talk · Ilya Sutskever: Sequence to Sequence & Post-Pretraining',
     rawText:
       'Pre-training on static human internet data has hit diminishing returns because we only have one internet. Over the next 5 years, the winning labs will be those that unlock genuine generalization and self-directed reasoning with dramatically higher sample efficiency rather than merely scaling static datasets.',
     publishedAt: '2026-11-03T20:00:00Z',
@@ -677,7 +680,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'sam-altman',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=L_Guz73e6fw&t=120',
-    title: 'Sam Altman 2023 Lex Fridman Interview: Scaling Laws & Early Compute Focus',
+    title: 'Lex Fridman Podcast #367 · Sam Altman: OpenAI CEO on GPT-4, ChatGPT & Scaling Laws',
     rawText:
       'In 2023 our overwhelming bottleneck is simply getting enough H100 GPUs fabricated and clustered together. The giant model era of purely scaling parameter counts may already be approaching diminishing returns unless paired with new algorithmic ideas.',
     publishedAt: '2023-04-15T12:00:00Z',
@@ -686,8 +689,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-sam-2024',
     leaderKey: 'sam-altman',
     platform: 'news',
-    sourceUrl: 'https://ia.samaltman.com/intelligence-age-2024',
-    title: 'Sam Altman 2024 Essay: The Intelligence Age & Energy Bottleneck Shift',
+    sourceUrl: 'https://ia.samaltman.com/',
+    title: 'Sam Altman Essay · The Intelligence Age',
     rawText:
       'Deep learning worked, and it gets predictably better with scale. We now see clearly that energy and chip fabrication capacity—not just GPU allocation—must expand by orders of magnitude, and personal AI teams will start arriving in 2025.',
     publishedAt: '2024-09-23T12:00:00Z',
@@ -697,7 +700,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'jensen-huang',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=Y2F8yisiS6E&t=410',
-    title: 'Jensen Huang 2023 Computex: iPhone Moment of Generative AI',
+    title: 'NVIDIA Official Keynote · Jensen Huang on Generative AI & Accelerated Computing',
     rawText:
       'Everyone is a programmer now because the programming language is human. Generative AI is the iPhone moment of accelerated computing, turning traditional CPU data centers into GPU-accelerated factories.',
     publishedAt: '2023-05-29T09:00:00Z',
@@ -707,7 +710,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'jensen-huang',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=Y2F8yisiS6E&t=1520',
-    title: 'Jensen Huang 2024 GTC: From Generative AI to Omniverse & Physical AI',
+    title: 'NVIDIA GTC 2024 Keynote · Jensen Huang: From Generative AI to Omniverse & Physical AI',
     rawText:
       'The next wave of AI is Physical AI—AI that understands the laws of physics and can work among us. Humanoid robotics will move from research labs into factory digital twins before scaling globally.',
     publishedAt: '2024-03-18T18:00:00Z',
@@ -715,9 +718,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-elon-2023',
     leaderKey: 'elon-musk',
-    platform: 'x',
-    sourceUrl: 'https://x.com/elonmusk/status/165200112233',
-    title: 'Elon Musk 2023: GPU Shortage & Early Optimus Prototypes',
+    platform: 'youtube',
+    sourceUrl: 'https://www.youtube.com/watch?v=JN3KPFbWCy8',
+    title: 'Lex Fridman Podcast #400 · Elon Musk on AI Compute, Robotics & Physics',
     rawText:
       'GPUs are considerably harder to get than drugs right now. Optimus is still learning basic walking and object sorting via teleoperation, and volume manufacturing will take several iterations.',
     publishedAt: '2023-05-02T15:00:00Z',
@@ -726,8 +729,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-elon-2024',
     leaderKey: 'elon-musk',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=xXCBz_8hM9w&t=910',
-    title: 'Elon Musk 2024 Bosch Connected World: From Silicon Shortage to Transformer Shortage',
+    sourceUrl: 'https://www.youtube.com/watch?v=4Gpo3EoYd-8',
+    title: 'VivaTech 2024 Official Interview · Elon Musk on AI Power Infrastructure & Optimus',
     rawText:
       'A year ago the shortage was neural net chips. Next year you will see that they cannot find enough electricity to run all the chips, starting with voltage step-down transformers.',
     publishedAt: '2024-02-29T16:00:00Z',
@@ -737,7 +740,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'yann-lecun',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=5t1vTLU7s40&t=240',
-    title: 'Yann LeCun 2023: Early Critique of Autoregressive LLMs',
+    title: 'Lex Fridman Podcast #416 · Yann LeCun on Autoregressive LLM Limitations',
     rawText:
       'Autoregressive LLMs are useful writing aids, but their error probability compounds exponentially with output length and they lack an internal world model.',
     publishedAt: '2023-06-14T14:00:00Z',
@@ -747,7 +750,7 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     leaderKey: 'yann-lecun',
     platform: 'youtube',
     sourceUrl: 'https://www.youtube.com/watch?v=5t1vTLU7s40&t=1120',
-    title: 'Yann LeCun 2024: V-JEPA Milestone & Open Source Conviction',
+    title: 'Lex Fridman Podcast #416 · Yann LeCun on V-JEPA & Open Source AI',
     rawText:
       'With V-JEPA we showed that predicting masked video representations in latent space learns physical dynamics far more efficiently than pixel-level generative models.',
     publishedAt: '2024-02-15T14:00:00Z',
@@ -755,9 +758,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
   {
     key: 'raw-demis-2023',
     leaderKey: 'demis-hassabis',
-    platform: 'news',
-    sourceUrl: 'https://deepmind.google/discover/blog/demis-2023-agi-timeline/',
-    title: 'Demis Hassabis 2023: Merging AlphaGo Search with Foundation Models',
+    platform: 'youtube',
+    sourceUrl: 'https://www.youtube.com/watch?v=Gfr50f6ZBvo&t=2400s',
+    title: 'Lex Fridman Podcast #299 · Demis Hassabis: DeepMind, AI, Superhuman Planning & AGI',
     rawText:
       'Combining the pattern recognition of large language models with AlphaGo-style tree search and planning will unlock much stronger reasoning over the next few years.',
     publishedAt: '2023-06-28T10:00:00Z',
@@ -766,8 +769,8 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-demis-2024',
     leaderKey: 'demis-hassabis',
     platform: 'youtube',
-    sourceUrl: 'https://www.youtube.com/watch?v=Gfr50f6ZBvo&t=680',
-    title: 'Demis Hassabis 2024 Nobel & Isomorphic Labs Outlook',
+    sourceUrl: 'https://www.youtube.com/watch?v=nkb4qEuxoJc',
+    title: 'The Nobel Prize Official Interview (2024) · Demis Hassabis on AlphaFold & Drug Discovery',
     rawText:
       'AlphaFold 3 extends structure prediction to all molecules of life, and within a couple of years AI-designed drug candidates will enter human clinical trials.',
     publishedAt: '2024-10-12T10:00:00Z',
@@ -786,8 +789,9 @@ export const SEED_RAW_CONTENTS: SeedRawContent[] = [
     key: 'raw-amin-2024',
     leaderKey: 'amin-nasser',
     platform: 'news',
-    sourceUrl: 'https://www.aramco.com/en/news-media/speeches/ceraweek-2024',
-    title: 'Amin Nasser 2024 CERAWeek: Fantasy of Phasing Out Oil and Gas',
+    sourceUrl:
+      'https://www.aramco.com/en/news-media/speeches/2024/ceraweek-keynote-speech-by-amin-h-nasser',
+    title: 'Saudi Aramco · Amin H. Nasser CERAWeek 2024 Keynote Speech',
     rawText:
       'We should abandon the fantasy of phasing out oil and gas and instead invest in them adequately reflecting realistic demand assumptions alongside new energy sources.',
     publishedAt: '2024-03-18T11:00:00Z',

@@ -5,21 +5,42 @@ import {
   horizonSyntheses,
   leaderChatMessages,
   leaders,
+  notebookItems,
+  paperProductBridges,
   rawContents,
+  researchNotebooks,
+  userWatchlists,
   type CoreValueItem,
   type LeaderSkillConfig,
   type SynthesisPoint,
 } from './schema.ts';
 import { ensureDatabaseSeeded } from './seed.ts';
 import { buildDefaultLeaderSkill } from './leaderSkillsSeed.ts';
-import { DOMAIN_TAGS, type DomainTag, type PlatformType, type TimeHorizon, type ViewpointType } from '../lib/prompts.ts';
+import {
+  DOMAIN_TAGS,
+  type BridgeStage,
+  type DomainTag,
+  type MatrixHorizon,
+  type NotebookItemType,
+  type PlatformType,
+  type TimeHorizon,
+  type VerificationStatus,
+  type ViewpointType,
+} from '../lib/constants.ts';
+import { HORIZON_TARGET_LABELS } from '../lib/format.ts';
 import type {
   HorizonMatrixResponse,
   LeaderChatMessageRecord,
   LeaderProfileResponse,
   LeaderRecord,
+  NotebookItemRecord,
+  PaperProductBridgeRecord,
   PkComparisonResponse,
+  ResearchNotebookRecord,
+  TrackRecordSummary,
   ViewpointRecord,
+  WatchlistConfig,
+  WeeklyDigestResponse,
 } from '../types/research.ts';
 
 function toViewpointRecord(row: {
@@ -35,11 +56,17 @@ function toViewpointRecord(row: {
     evidenceQuote: row.vp.evidenceQuote,
     evidenceTranslation: row.vp.evidenceTranslation,
     videoTimestampSec: row.vp.videoTimestampSec,
+    screenshotUrl: row.vp.screenshotUrl ?? null,
+    sourceCitation: row.vp.sourceCitation ?? null,
     viewpointType: row.vp.viewpointType as ViewpointType,
     domainTag: row.vp.domainTag as DomainTag,
     timeHorizon: row.vp.timeHorizon as TimeHorizon,
     targetYear: row.vp.targetYear,
     reasoningPremise: row.vp.reasoningPremise,
+    verificationStatus: (row.vp.verificationStatus || 'pending') as VerificationStatus,
+    verificationNote: row.vp.verificationNote ?? null,
+    verificationEvidenceUrl: row.vp.verificationEvidenceUrl ?? null,
+    verifiedAt: row.vp.verifiedAt ? row.vp.verifiedAt.toISOString() : null,
     publishedAt: row.vp.publishedAt.toISOString(),
     leader: {
       id: row.leader.id,
@@ -49,6 +76,7 @@ function toViewpointRecord(row: {
       company: row.leader.company,
       avatarInitials: row.leader.avatarInitials,
       avatarTone: row.leader.avatarTone,
+      avatarUrl: row.leader.avatarUrl ?? null,
       xHandle: row.leader.xHandle,
     },
     source: row.raw
@@ -95,6 +123,7 @@ export async function listLeaders(): Promise<LeaderRecord[]> {
         category: l.category,
         avatarInitials: l.avatarInitials,
         avatarTone: l.avatarTone,
+        avatarUrl: l.avatarUrl ?? null,
         xHandle: l.xHandle,
         youtubeKeywords: l.youtubeKeywords ?? [],
         coreValues: (l.coreValues ?? []) as CoreValueItem[],
@@ -115,6 +144,7 @@ export async function createLeader(input: {
   title: string;
   company: string;
   category: string;
+  avatarUrl?: string | null;
   xHandle?: string | null;
   youtubeKeywords?: string[];
   coreValues?: CoreValueItem[];
@@ -149,6 +179,7 @@ export async function createLeader(input: {
         category: input.category.trim(),
         avatarInitials: initials,
         avatarTone,
+        avatarUrl: input.avatarUrl?.trim() || null,
         xHandle: input.xHandle?.trim() || null,
         youtubeKeywords: input.youtubeKeywords ?? [],
         coreValues: input.coreValues ?? [],
@@ -165,6 +196,7 @@ export async function createLeader(input: {
       category: created.category,
       avatarInitials: created.avatarInitials,
       avatarTone: created.avatarTone,
+      avatarUrl: created.avatarUrl ?? null,
       xHandle: created.xHandle,
       youtubeKeywords: created.youtubeKeywords ?? [],
       coreValues: (created.coreValues ?? []) as CoreValueItem[],
@@ -175,6 +207,24 @@ export async function createLeader(input: {
   } catch (error) {
     console.error('createLeader failed:', error);
     throw new Error('新增大佬失败，请检查字段后重试。', { cause: error });
+  }
+}
+
+export async function updateLeaderAvatar(
+  id: string,
+  avatarUrl: string | null
+): Promise<boolean> {
+  try {
+    await ensureDatabaseSeeded();
+    const updated = await db
+      .update(leaders)
+      .set({ avatarUrl: avatarUrl?.trim() || null })
+      .where(eq(leaders.id, id))
+      .returning({ id: leaders.id });
+    return updated.length > 0;
+  } catch (error) {
+    console.error('updateLeaderAvatar failed:', error);
+    throw new Error('更新大佬头像失败。', { cause: error });
   }
 }
 
@@ -195,6 +245,8 @@ export async function listViewpoints(filters: {
   leaderIds?: string[];
   viewpointType?: string | null;
   timeHorizon?: string | null;
+  timeHorizons?: string[];
+  platform?: string | null;
   search?: string | null;
 }): Promise<ViewpointRecord[]> {
   try {
@@ -202,7 +254,6 @@ export async function listViewpoints(filters: {
 
     const conditions = [];
     if (filters.days && filters.days > 0) {
-      // Anchor relative to the reference date or now (whichever is latest so 2026 seed data is fresh)
       const now = new Date();
       const cutoff = new Date(now.getTime() - filters.days * 24 * 60 * 60 * 1000);
       conditions.push(gte(atomicViewpoints.publishedAt, cutoff));
@@ -216,8 +267,13 @@ export async function listViewpoints(filters: {
     if (filters.viewpointType && filters.viewpointType !== 'all') {
       conditions.push(eq(atomicViewpoints.viewpointType, filters.viewpointType));
     }
-    if (filters.timeHorizon && filters.timeHorizon !== 'all') {
+    if (filters.timeHorizons && filters.timeHorizons.length > 0) {
+      conditions.push(inArray(atomicViewpoints.timeHorizon, filters.timeHorizons));
+    } else if (filters.timeHorizon && filters.timeHorizon !== 'all') {
       conditions.push(eq(atomicViewpoints.timeHorizon, filters.timeHorizon));
+    }
+    if (filters.platform && filters.platform !== 'all') {
+      conditions.push(eq(rawContents.platform, filters.platform));
     }
 
     const rows = await db
@@ -244,7 +300,8 @@ export async function listViewpoints(filters: {
           r.leader.name.toLowerCase().includes(q) ||
           (r.leader.nameCn ?? '').toLowerCase().includes(q) ||
           r.leader.company.toLowerCase().includes(q) ||
-          r.domainTag.toLowerCase().includes(q)
+          r.domainTag.toLowerCase().includes(q) ||
+          (r.source?.title ?? '').toLowerCase().includes(q)
       );
     }
 
@@ -302,6 +359,12 @@ export async function getLeaderProfile(leaderId: string): Promise<LeaderProfileR
     const allViewpoints = rows.map(toViewpointRecord);
 
     const roadmap = {
+      '1m': allViewpoints.filter((v) => v.timeHorizon === '1m'),
+      '3m': allViewpoints.filter((v) => v.timeHorizon === '3m'),
+      '6m': allViewpoints.filter((v) => v.timeHorizon === '6m'),
+      '9m': allViewpoints.filter((v) => v.timeHorizon === '9m'),
+      '12m': allViewpoints.filter((v) => v.timeHorizon === '12m' || v.timeHorizon === '1y'),
+      '1y': allViewpoints.filter((v) => v.timeHorizon === '1y' || v.timeHorizon === '12m'),
       '3y': allViewpoints.filter((v) => v.timeHorizon === '3y'),
       '5y': allViewpoints.filter((v) => v.timeHorizon === '5y'),
       '10y': allViewpoints.filter((v) => v.timeHorizon === '10y'),
@@ -331,6 +394,21 @@ export async function getLeaderProfile(leaderId: string): Promise<LeaderProfileR
         .map(([year, vps]) => ({ year, viewpoints: vps }));
     }
 
+    const calibratedViewpoints = allViewpoints.filter(
+      (v) => v.verificationStatus !== 'pending'
+    );
+    const trackRecord: TrackRecordSummary = {
+      totalCalibrated: calibratedViewpoints.length,
+      fulfilled: allViewpoints.filter((v) => v.verificationStatus === 'fulfilled').length,
+      partiallyMet: allViewpoints.filter((v) => v.verificationStatus === 'partially_met').length,
+      delayed: allViewpoints.filter((v) => v.verificationStatus === 'delayed').length,
+      falsified: allViewpoints.filter((v) => v.verificationStatus === 'falsified').length,
+      pending: allViewpoints.filter(
+        (v) => v.verificationStatus === 'pending' && v.viewpointType === 'prediction'
+      ).length,
+      calibratedViewpoints,
+    };
+
     return {
       leader: {
         id: leader.id,
@@ -341,6 +419,7 @@ export async function getLeaderProfile(leaderId: string): Promise<LeaderProfileR
         category: leader.category,
         avatarInitials: leader.avatarInitials,
         avatarTone: leader.avatarTone,
+        avatarUrl: leader.avatarUrl ?? null,
         xHandle: leader.xHandle,
         youtubeKeywords: leader.youtubeKeywords ?? [],
         coreValues: (leader.coreValues ?? []) as CoreValueItem[],
@@ -350,6 +429,7 @@ export async function getLeaderProfile(leaderId: string): Promise<LeaderProfileR
       },
       roadmap,
       evolutionByDomain,
+      trackRecord,
       allViewpoints,
     };
   } catch (error) {
@@ -359,15 +439,21 @@ export async function getLeaderProfile(leaderId: string): Promise<LeaderProfileR
 }
 
 export async function getHorizonMatrix(params: {
-  timeHorizon: '3y' | '5y' | '10y';
+  timeHorizon: MatrixHorizon;
   domainTag?: string;
   leaderIds?: string[];
 }): Promise<HorizonMatrixResponse> {
   try {
     await ensureDatabaseSeeded();
     const allLeaders = await listLeaders();
+    // 12m and 1y share the 1-year horizon seamlessly while remaining independently queryable
+    const horizonsToFetch: MatrixHorizon[] =
+      params.timeHorizon === '12m' || params.timeHorizon === '1y'
+        ? ['12m', '1y']
+        : [params.timeHorizon];
+
     const horizonVps = await listViewpoints({
-      timeHorizon: params.timeHorizon,
+      timeHorizons: horizonsToFetch,
       domainTag: params.domainTag && params.domainTag !== 'all' ? params.domainTag : undefined,
     });
 
@@ -419,12 +505,11 @@ export async function getHorizonMatrix(params: {
       .orderBy(desc(horizonSyntheses.updatedAt))
       .limit(1);
 
-    const targetYearLabel =
-      params.timeHorizon === '3y' ? 2029 : params.timeHorizon === '5y' ? 2031 : 2036;
+    const targetLabel = HORIZON_TARGET_LABELS[params.timeHorizon];
 
     return {
       timeHorizon: params.timeHorizon,
-      targetYearLabel,
+      targetLabel,
       leaders: activeLeaders,
       domains: activeDomains,
       cells,
@@ -447,7 +532,7 @@ export async function getHorizonMatrix(params: {
 }
 
 export async function saveHorizonSynthesis(params: {
-  timeHorizon: '3y' | '5y' | '10y';
+  timeHorizon: MatrixHorizon;
   domainTag: string;
   consensus: SynthesisPoint[];
   divergence: SynthesisPoint[];
@@ -521,11 +606,18 @@ export async function updateViewpoint(
     summary?: string;
     evidenceQuote?: string;
     evidenceTranslation?: string | null;
+    videoTimestampSec?: number | null;
+    screenshotUrl?: string | null;
+    sourceCitation?: string | null;
+    sourceUrl?: string;
     viewpointType?: ViewpointType;
     domainTag?: DomainTag;
     timeHorizon?: TimeHorizon;
     targetYear?: number | null;
     reasoningPremise?: string | null;
+    verificationStatus?: VerificationStatus;
+    verificationNote?: string | null;
+    verificationEvidenceUrl?: string | null;
   }
 ): Promise<ViewpointRecord | null> {
   try {
@@ -535,19 +627,49 @@ export async function updateViewpoint(
     if (patch.evidenceQuote !== undefined) updatePayload.evidenceQuote = patch.evidenceQuote;
     if (patch.evidenceTranslation !== undefined)
       updatePayload.evidenceTranslation = patch.evidenceTranslation;
+    if (patch.videoTimestampSec !== undefined)
+      updatePayload.videoTimestampSec = patch.videoTimestampSec;
+    if (patch.screenshotUrl !== undefined) updatePayload.screenshotUrl = patch.screenshotUrl;
+    if (patch.sourceCitation !== undefined) updatePayload.sourceCitation = patch.sourceCitation;
     if (patch.viewpointType !== undefined) updatePayload.viewpointType = patch.viewpointType;
     if (patch.domainTag !== undefined) updatePayload.domainTag = patch.domainTag;
     if (patch.timeHorizon !== undefined) updatePayload.timeHorizon = patch.timeHorizon;
     if (patch.targetYear !== undefined) updatePayload.targetYear = patch.targetYear;
     if (patch.reasoningPremise !== undefined) updatePayload.reasoningPremise = patch.reasoningPremise;
+    if (patch.verificationStatus !== undefined) {
+      updatePayload.verificationStatus = patch.verificationStatus;
+      updatePayload.verifiedAt = patch.verificationStatus === 'pending' ? null : new Date();
+    }
+    if (patch.verificationNote !== undefined)
+      updatePayload.verificationNote = patch.verificationNote;
+    if (patch.verificationEvidenceUrl !== undefined)
+      updatePayload.verificationEvidenceUrl = patch.verificationEvidenceUrl;
 
-    const updated = await db
-      .update(atomicViewpoints)
-      .set(updatePayload)
-      .where(eq(atomicViewpoints.id, id))
-      .returning({ id: atomicViewpoints.id });
+    let rawContentId: string | null = null;
+    if (Object.keys(updatePayload).length > 0) {
+      const updated = await db
+        .update(atomicViewpoints)
+        .set(updatePayload)
+        .where(eq(atomicViewpoints.id, id))
+        .returning({ id: atomicViewpoints.id, rawContentId: atomicViewpoints.rawContentId });
+      if (updated.length === 0) return null;
+      rawContentId = updated[0].rawContentId;
+    } else {
+      const existing = await db
+        .select({ id: atomicViewpoints.id, rawContentId: atomicViewpoints.rawContentId })
+        .from(atomicViewpoints)
+        .where(eq(atomicViewpoints.id, id))
+        .limit(1);
+      if (existing.length === 0) return null;
+      rawContentId = existing[0].rawContentId;
+    }
 
-    if (updated.length === 0) return null;
+    if (patch.sourceUrl && rawContentId) {
+      await db
+        .update(rawContents)
+        .set({ sourceUrl: patch.sourceUrl.trim() })
+        .where(eq(rawContents.id, rawContentId));
+    }
 
     const rows = await db
       .select({
@@ -596,6 +718,8 @@ export async function saveIngestedContent(params: {
     evidenceQuote: string;
     evidenceTranslation: string | null;
     videoTimestampSec: number | null;
+    screenshotUrl?: string | null;
+    sourceCitation?: string | null;
     viewpointType: ViewpointType;
     domainTag: DomainTag;
     timeHorizon: TimeHorizon;
@@ -641,6 +765,8 @@ export async function saveIngestedContent(params: {
           evidenceQuote: vp.evidenceQuote,
           evidenceTranslation: vp.evidenceTranslation,
           videoTimestampSec: vp.videoTimestampSec,
+          screenshotUrl: vp.screenshotUrl ?? null,
+          sourceCitation: vp.sourceCitation ?? null,
           viewpointType: vp.viewpointType,
           domainTag: vp.domainTag,
           timeHorizon: vp.timeHorizon,
@@ -701,6 +827,7 @@ export async function getLeaderWithSkill(leaderId: string): Promise<{
         category: row.category,
         avatarInitials: row.avatarInitials,
         avatarTone: row.avatarTone,
+        avatarUrl: row.avatarUrl ?? null,
         xHandle: row.xHandle,
         youtubeKeywords: row.youtubeKeywords ?? [],
         coreValues: (row.coreValues ?? []) as CoreValueItem[],
@@ -862,5 +989,501 @@ export async function clearLeaderChatMessages(
   } catch (error) {
     console.error('clearLeaderChatMessages failed:', error);
     throw new Error('清空对话历史失败。', { cause: error });
+  }
+}
+
+// ============================================================
+// Watchlist & Weekly Consensus-Shift Digest
+// ============================================================
+
+export async function getUserWatchlist(userUid: string): Promise<WatchlistConfig> {
+  try {
+    await ensureDatabaseSeeded();
+    const [row] = await db
+      .select()
+      .from(userWatchlists)
+      .where(eq(userWatchlists.userUid, userUid))
+      .limit(1);
+
+    if (!row) {
+      return { leaderIds: [], domains: [], persisted: true, updatedAt: null };
+    }
+    return {
+      leaderIds: row.leaderIds ?? [],
+      domains: (row.domains ?? []) as DomainTag[],
+      persisted: true,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  } catch (error) {
+    console.error('getUserWatchlist failed:', error);
+    throw new Error('加载我的关注配置失败。', { cause: error });
+  }
+}
+
+export async function saveUserWatchlist(
+  userUid: string,
+  input: { leaderIds: string[]; domains: DomainTag[] }
+): Promise<WatchlistConfig> {
+  try {
+    await ensureDatabaseSeeded();
+    const now = new Date();
+    const [saved] = await db
+      .insert(userWatchlists)
+      .values({
+        userUid,
+        leaderIds: input.leaderIds,
+        domains: input.domains,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: userWatchlists.userUid,
+        set: {
+          leaderIds: input.leaderIds,
+          domains: input.domains,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    return {
+      leaderIds: saved.leaderIds ?? [],
+      domains: (saved.domains ?? []) as DomainTag[],
+      persisted: true,
+      updatedAt: saved.updatedAt.toISOString(),
+    };
+  } catch (error) {
+    console.error('saveUserWatchlist failed:', error);
+    throw new Error('保存我的关注配置失败。', { cause: error });
+  }
+}
+
+export async function buildWeeklyDigest(params: {
+  leaderIds?: string[];
+  domains?: DomainTag[];
+}): Promise<WeeklyDigestResponse> {
+  try {
+    await ensureDatabaseSeeded();
+    const allVps = await listViewpoints({});
+    const leaderSet =
+      params.leaderIds && params.leaderIds.length > 0 ? new Set(params.leaderIds) : null;
+    const domainSet =
+      params.domains && params.domains.length > 0 ? new Set(params.domains) : null;
+
+    const scopedVps = allVps.filter((v) => {
+      if (leaderSet && domainSet) {
+        return leaderSet.has(v.leaderId) || domainSet.has(v.domainTag);
+      }
+      if (leaderSet) return leaderSet.has(v.leaderId);
+      if (domainSet) return domainSet.has(v.domainTag);
+      return true;
+    });
+
+    const effectiveVps = scopedVps.length > 0 ? scopedVps : allVps;
+
+    // 1. Detect Cross-Year Leader Attitude Shifts (same leader + same domain across >=2 different years)
+    const grouped = new Map<string, ViewpointRecord[]>();
+    for (const v of effectiveVps) {
+      const key = `${v.leaderId}::${v.domainTag}`;
+      const list = grouped.get(key) ?? [];
+      list.push(v);
+      grouped.set(key, list);
+    }
+
+    const attitudeShifts: WeeklyDigestResponse['attitudeShifts'] = [];
+    for (const [, vps] of grouped.entries()) {
+      const sortedAsc = [...vps].sort(
+        (a, b) => new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime()
+      );
+      const earliest = sortedAsc[0];
+      const latest = sortedAsc[sortedAsc.length - 1];
+      const earlierYear = new Date(earliest.publishedAt).getUTCFullYear();
+      const laterYear = new Date(latest.publishedAt).getUTCFullYear();
+      if (laterYear > earlierYear) {
+        attitudeShifts.push({
+          leaderId: latest.leaderId,
+          leaderName: latest.leader.name,
+          domainTag: latest.domainTag,
+          earlierYear,
+          laterYear,
+          earlierSummary: earliest.summary,
+          laterSummary: latest.summary,
+          shiftAnalysis: `从 ${earlierYear} 年的表态演进至 ${laterYear} 年，核心重心已切向「${latest.summary.slice(0, 32)}…」`,
+          viewpointId: latest.id,
+        });
+      }
+    }
+    attitudeShifts.sort((a, b) => b.laterYear - a.laterYear);
+
+    // 2. Detect Multi-Leader Convergence Signals in recent viewpoints (domains with >=2 unique leaders recently)
+    const recentVps = effectiveVps.slice(0, 36);
+    const byDomain = new Map<DomainTag, ViewpointRecord[]>();
+    for (const v of recentVps) {
+      const arr = byDomain.get(v.domainTag) ?? [];
+      arr.push(v);
+      byDomain.set(v.domainTag, arr);
+    }
+
+    const convergenceSignals: WeeklyDigestResponse['convergenceSignals'] = [];
+    for (const [domain, vps] of byDomain.entries()) {
+      const uniqueLeaders = Array.from(new Set(vps.map((v) => v.leader.name)));
+      if (uniqueLeaders.length >= 2) {
+        const paperCount = vps.filter((v) => v.source?.platform === 'paper').length;
+        const shortCount = vps.filter((v) =>
+          ['1m', '3m', '6m', '9m', '12m', '1y'].includes(v.timeHorizon)
+        ).length;
+        convergenceSignals.push({
+          domainTag: domain,
+          signalTitle: `${domain}：${uniqueLeaders.length} 位大佬近期密集发声`,
+          detail: `${uniqueLeaders.slice(0, 4).join('、')} 等同步覆盖该赛道${
+            paperCount > 0 ? `（含 ${paperCount} 篇前沿论文锚点）` : ''
+          }${shortCount > 0 ? `，其中 ${shortCount} 条指向未来 12 个月内的关键节点` : ''}。`,
+          leaders: uniqueLeaders.slice(0, 5),
+          viewpointIds: vps.slice(0, 4).map((v) => v.id),
+        });
+      }
+    }
+    convergenceSignals.sort((a, b) => b.leaders.length - a.leaders.length);
+
+    const scopeParts: string[] = [];
+    if (leaderSet) scopeParts.push(`已关注 ${leaderSet.size} 位大佬`);
+    if (domainSet) scopeParts.push(`已关注 ${Array.from(domainSet).join(' / ')}`);
+    const scopeSummary =
+      scopeParts.length > 0 ? scopeParts.join(' · ') : '全库 20 位大佬与 6 大赛道全景';
+
+    return {
+      generatedAt: new Date().toISOString(),
+      scopeSummary,
+      headline:
+        convergenceSignals[0]?.signalTitle ??
+        '本周核心异动：推理成本坍塌、电力基荷缺口与世界模型商业化共振',
+      attitudeShifts: attitudeShifts.slice(0, 4),
+      convergenceSignals: convergenceSignals.slice(0, 4),
+      watchlistHighlights: effectiveVps.slice(0, 6),
+      aiExecutiveSummary: null,
+    };
+  } catch (error) {
+    console.error('buildWeeklyDigest failed:', error);
+    throw new Error('生成本周共识偏移简报失败。', { cause: error });
+  }
+}
+
+// ============================================================
+// Personal Research Thesis Notebooks CRUD
+// ============================================================
+
+export async function listUserNotebooks(userUid: string): Promise<ResearchNotebookRecord[]> {
+  try {
+    await ensureDatabaseSeeded();
+    const notebooks = await db
+      .select()
+      .from(researchNotebooks)
+      .where(eq(researchNotebooks.userUid, userUid))
+      .orderBy(desc(researchNotebooks.updatedAt));
+
+    if (notebooks.length === 0) return [];
+
+    const notebookIds = notebooks.map((n) => n.id);
+    const items = await db
+      .select()
+      .from(notebookItems)
+      .where(inArray(notebookItems.notebookId, notebookIds))
+      .orderBy(desc(notebookItems.createdAt));
+
+    const vpIds = Array.from(
+      new Set(items.map((i) => i.viewpointId).filter((x): x is string => Boolean(x)))
+    );
+    const vpMap = new Map<string, ViewpointRecord>();
+    if (vpIds.length > 0) {
+      const vpRows = await db
+        .select({
+          vp: atomicViewpoints,
+          leader: leaders,
+          raw: rawContents,
+        })
+        .from(atomicViewpoints)
+        .innerJoin(leaders, eq(atomicViewpoints.leaderId, leaders.id))
+        .leftJoin(rawContents, eq(atomicViewpoints.rawContentId, rawContents.id))
+        .where(inArray(atomicViewpoints.id, vpIds));
+      for (const r of vpRows) {
+        vpMap.set(r.vp.id, toViewpointRecord(r));
+      }
+    }
+
+    const itemsByNotebook = new Map<string, NotebookItemRecord[]>();
+    for (const item of items) {
+      const arr = itemsByNotebook.get(item.notebookId) ?? [];
+      arr.push({
+        id: item.id,
+        notebookId: item.notebookId,
+        itemType: item.itemType as NotebookItemType,
+        viewpointId: item.viewpointId,
+        title: item.title,
+        excerpt: item.excerpt,
+        personalNote: item.personalNote,
+        metadata: (item.metadata ?? {}) as Record<string, unknown>,
+        createdAt: item.createdAt.toISOString(),
+        viewpoint: item.viewpointId ? vpMap.get(item.viewpointId) ?? null : null,
+      });
+      itemsByNotebook.set(item.notebookId, arr);
+    }
+
+    return notebooks.map((n) => ({
+      id: n.id,
+      title: n.title,
+      thesisSummary: n.thesisSummary,
+      domainTag: n.domainTag as DomainTag,
+      createdAt: n.createdAt.toISOString(),
+      updatedAt: n.updatedAt.toISOString(),
+      items: itemsByNotebook.get(n.id) ?? [],
+    }));
+  } catch (error) {
+    console.error('listUserNotebooks failed:', error);
+    throw new Error('加载个人研报本失败。', { cause: error });
+  }
+}
+
+export async function createUserNotebook(
+  userUid: string,
+  input: { title: string; thesisSummary?: string | null; domainTag?: DomainTag }
+): Promise<ResearchNotebookRecord> {
+  try {
+    await ensureDatabaseSeeded();
+    const [created] = await db
+      .insert(researchNotebooks)
+      .values({
+        userUid,
+        title: input.title.trim(),
+        thesisSummary: input.thesisSummary?.trim() || null,
+        domainTag: input.domainTag ?? 'AI与世界模型',
+      })
+      .returning();
+
+    return {
+      id: created.id,
+      title: created.title,
+      thesisSummary: created.thesisSummary,
+      domainTag: created.domainTag as DomainTag,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+      items: [],
+    };
+  } catch (error) {
+    console.error('createUserNotebook failed:', error);
+    throw new Error('创建研报本失败。', { cause: error });
+  }
+}
+
+export async function updateUserNotebook(
+  userUid: string,
+  notebookId: string,
+  patch: { title?: string; thesisSummary?: string | null; domainTag?: DomainTag }
+): Promise<boolean> {
+  try {
+    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    if (patch.title !== undefined) updateData.title = patch.title.trim();
+    if (patch.thesisSummary !== undefined)
+      updateData.thesisSummary = patch.thesisSummary?.trim() || null;
+    if (patch.domainTag !== undefined) updateData.domainTag = patch.domainTag;
+
+    const updated = await db
+      .update(researchNotebooks)
+      .set(updateData)
+      .where(and(eq(researchNotebooks.id, notebookId), eq(researchNotebooks.userUid, userUid)))
+      .returning({ id: researchNotebooks.id });
+    return updated.length > 0;
+  } catch (error) {
+    console.error('updateUserNotebook failed:', error);
+    throw new Error('更新研报本失败。', { cause: error });
+  }
+}
+
+export async function deleteUserNotebook(userUid: string, notebookId: string): Promise<boolean> {
+  try {
+    const deleted = await db
+      .delete(researchNotebooks)
+      .where(and(eq(researchNotebooks.id, notebookId), eq(researchNotebooks.userUid, userUid)))
+      .returning({ id: researchNotebooks.id });
+    return deleted.length > 0;
+  } catch (error) {
+    console.error('deleteUserNotebook failed:', error);
+    throw new Error('删除研报本失败。', { cause: error });
+  }
+}
+
+export async function addNotebookItem(
+  userUid: string,
+  notebookId: string,
+  input: {
+    itemType: NotebookItemType;
+    viewpointId?: string | null;
+    title: string;
+    excerpt: string;
+    personalNote?: string | null;
+    metadata?: Record<string, unknown>;
+  }
+): Promise<NotebookItemRecord | null> {
+  try {
+    const [nb] = await db
+      .select({ id: researchNotebooks.id })
+      .from(researchNotebooks)
+      .where(and(eq(researchNotebooks.id, notebookId), eq(researchNotebooks.userUid, userUid)))
+      .limit(1);
+    if (!nb) return null;
+
+    const [inserted] = await db
+      .insert(notebookItems)
+      .values({
+        notebookId,
+        userUid,
+        itemType: input.itemType,
+        viewpointId: input.viewpointId ?? null,
+        title: input.title.trim(),
+        excerpt: input.excerpt.trim(),
+        personalNote: input.personalNote?.trim() || null,
+        metadata: input.metadata ?? {},
+      })
+      .returning();
+
+    await db
+      .update(researchNotebooks)
+      .set({ updatedAt: new Date() })
+      .where(eq(researchNotebooks.id, notebookId));
+
+    let viewpoint: ViewpointRecord | null = null;
+    if (inserted.viewpointId) {
+      const vpRows = await db
+        .select({
+          vp: atomicViewpoints,
+          leader: leaders,
+          raw: rawContents,
+        })
+        .from(atomicViewpoints)
+        .innerJoin(leaders, eq(atomicViewpoints.leaderId, leaders.id))
+        .leftJoin(rawContents, eq(atomicViewpoints.rawContentId, rawContents.id))
+        .where(eq(atomicViewpoints.id, inserted.viewpointId))
+        .limit(1);
+      if (vpRows[0]) viewpoint = toViewpointRecord(vpRows[0]);
+    }
+
+    return {
+      id: inserted.id,
+      notebookId: inserted.notebookId,
+      itemType: inserted.itemType as NotebookItemType,
+      viewpointId: inserted.viewpointId,
+      title: inserted.title,
+      excerpt: inserted.excerpt,
+      personalNote: inserted.personalNote,
+      metadata: (inserted.metadata ?? {}) as Record<string, unknown>,
+      createdAt: inserted.createdAt.toISOString(),
+      viewpoint,
+    };
+  } catch (error) {
+    console.error('addNotebookItem failed:', error);
+    throw new Error('收藏条目到研报本失败。', { cause: error });
+  }
+}
+
+export async function updateNotebookItemNote(
+  userUid: string,
+  itemId: string,
+  personalNote: string | null
+): Promise<boolean> {
+  try {
+    const updated = await db
+      .update(notebookItems)
+      .set({ personalNote: personalNote?.trim() || null })
+      .where(and(eq(notebookItems.id, itemId), eq(notebookItems.userUid, userUid)))
+      .returning({ id: notebookItems.id });
+    return updated.length > 0;
+  } catch (error) {
+    console.error('updateNotebookItemNote failed:', error);
+    throw new Error('更新笔记失败。', { cause: error });
+  }
+}
+
+export async function deleteNotebookItem(userUid: string, itemId: string): Promise<boolean> {
+  try {
+    const deleted = await db
+      .delete(notebookItems)
+      .where(and(eq(notebookItems.id, itemId), eq(notebookItems.userUid, userUid)))
+      .returning({ id: notebookItems.id });
+    return deleted.length > 0;
+  } catch (error) {
+    console.error('deleteNotebookItem failed:', error);
+    throw new Error('移除研报条目失败。', { cause: error });
+  }
+}
+
+// ============================================================
+// Paper-to-Product Bridge Queries
+// ============================================================
+
+export async function listPaperProductBridges(filters?: {
+  domainTag?: string | null;
+  stage?: string | null;
+}): Promise<PaperProductBridgeRecord[]> {
+  try {
+    await ensureDatabaseSeeded();
+    const conditions = [];
+    if (filters?.domainTag && filters.domainTag !== 'all') {
+      conditions.push(eq(paperProductBridges.domainTag, filters.domainTag));
+    }
+    if (filters?.stage && filters.stage !== 'all') {
+      conditions.push(eq(paperProductBridges.stage, filters.stage));
+    }
+
+    const rows = await db
+      .select()
+      .from(paperProductBridges)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(asc(paperProductBridges.estimatedLagMonths));
+
+    if (rows.length === 0) return [];
+
+    const neededVpIds = new Set<string>();
+    for (const r of rows) {
+      neededVpIds.add(r.paperViewpointId);
+      for (const id of r.industryViewpointIds ?? []) {
+        neededVpIds.add(id);
+      }
+    }
+
+    const vpRows = await db
+      .select({
+        vp: atomicViewpoints,
+        leader: leaders,
+        raw: rawContents,
+      })
+      .from(atomicViewpoints)
+      .innerJoin(leaders, eq(atomicViewpoints.leaderId, leaders.id))
+      .leftJoin(rawContents, eq(atomicViewpoints.rawContentId, rawContents.id))
+      .where(inArray(atomicViewpoints.id, Array.from(neededVpIds)));
+
+    const vpById = new Map(vpRows.map((r) => [r.vp.id, toViewpointRecord(r)]));
+
+    return rows
+      .map((r) => {
+        const paperVp = vpById.get(r.paperViewpointId);
+        if (!paperVp) return null;
+        const industryVps = (r.industryViewpointIds ?? [])
+          .map((id) => vpById.get(id))
+          .filter((x): x is ViewpointRecord => Boolean(x));
+
+        return {
+          id: r.id,
+          themeTitle: r.themeTitle,
+          domainTag: r.domainTag as DomainTag,
+          stage: r.stage as BridgeStage,
+          estimatedLagMonths: r.estimatedLagMonths,
+          translationMechanism: r.translationMechanism,
+          commercialSignal: r.commercialSignal,
+          paperViewpoint: paperVp,
+          industryViewpoints: industryVps,
+        };
+      })
+      .filter((x): x is PaperProductBridgeRecord => x !== null);
+  } catch (error) {
+    console.error('listPaperProductBridges failed:', error);
+    throw new Error('加载科研→产业联动追踪失败。', { cause: error });
   }
 }

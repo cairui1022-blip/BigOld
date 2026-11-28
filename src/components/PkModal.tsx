@@ -5,6 +5,7 @@ import { DOMAIN_TAGS } from '../lib/constants.ts';
 import {
   formatDateShort,
   formatPkMarkdown,
+  HORIZON_LABELS,
   VIEWPOINT_TYPE_LABELS,
 } from '../lib/format.ts';
 import type {
@@ -231,7 +232,13 @@ export function PkModal({
     return (
       <div className="flex flex-col min-w-0">
         <div className="flex items-center gap-3 pb-3 mb-3 border-b border-slate-200 dark:border-slate-800">
-          <LeaderAvatar initials={leader.avatarInitials} tone={leader.avatarTone} size="md" />
+          <LeaderAvatar
+            name={leader.name}
+            avatarUrl={leader.avatarUrl}
+            initials={leader.avatarInitials}
+            tone={leader.avatarTone}
+            size="md"
+          />
           <div className="min-w-0">
             <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
               {leader.name}
@@ -254,7 +261,11 @@ export function PkModal({
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono tabular-nums font-medium text-blue-700 dark:text-blue-400">
-                      {vp.targetYear ? `目标 ${vp.targetYear}` : '长期判断'}
+                      {vp.timeHorizon !== 'none'
+                        ? HORIZON_LABELS[vp.timeHorizon]
+                        : vp.targetYear
+                        ? `目标 ${vp.targetYear}`
+                        : '底层信条'}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{vp.domainTag}</span>
@@ -343,13 +354,13 @@ export function PkModal({
           </div>
         </div>
 
-        {/* Selector Bar */}
-        <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3 shrink-0">
-          <div className="flex items-center gap-2 flex-1 min-w-[260px]">
+        {/* Selector Bar (Two Clean Stacked Rows — Zero Overlap) */}
+        <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5">
             <select
               value={leaderAId}
               onChange={(e) => setLeaderAId(e.target.value)}
-              className="flex-1 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+              className="w-full min-w-0 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 truncate"
               aria-label="选择大佬 A"
             >
               {leaders.map((l) => (
@@ -361,7 +372,7 @@ export function PkModal({
 
             <button
               onClick={handleSwap}
-              className="p-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141821] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors shrink-0"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141821] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors shrink-0 justify-self-center"
               title="互换两位大佬"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -370,7 +381,7 @@ export function PkModal({
             <select
               value={leaderBId}
               onChange={(e) => setLeaderBId(e.target.value)}
-              className="flex-1 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+              className="w-full min-w-0 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 truncate"
               aria-label="选择大佬 B"
             >
               {leaders.map((l) => (
@@ -381,7 +392,7 @@ export function PkModal({
             </select>
           </div>
 
-          <div className="flex items-center gap-1 overflow-x-auto">
+          <div className="flex items-center gap-1.5 overflow-x-auto pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
             <button
               onClick={() => setDomainTag('all')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${

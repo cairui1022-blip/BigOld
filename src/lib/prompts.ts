@@ -79,28 +79,36 @@ export type ExtractedViewpoint = z.infer<typeof AtomicViewpointOutputSchema>;
 /**
  * Anti-hallucination System Prompt for Atomic Viewpoint Extraction (v3.1)
  */
-export const EXTRACTION_SYSTEM_PROMPT = `你是顶级产业与科技投研分析师，负责将全球科技/能源/AI 领袖的公开访谈、推文或长文拆解为高密度、可逐字溯源的「原子观点（Atomic Viewpoints）」。
+export const EXTRACTION_SYSTEM_PROMPT = `你是顶级产业与前沿科研投研分析师，负责将全球科技/能源/AI 领袖与顶尖学者的公开访谈、推文、学术论文或长文拆解为高密度、可逐字溯源的「原子观点（Atomic Viewpoints）」。
 
 必须严格遵守以下四条反幻觉硬约束：
 
 1. 【严格时间换算】
-   - 必须根据传入的 published_at（原始发布日期）换算 target_year。
-   - 若原文明确提及“未来2-4年 / by 2029 / next few years”，设 time_horizon = "3y"，target_year = 发布年份 + 3（或原文显式年份）。
-   - 若原文明确提及“未来5年 / by 2030-2031 / within 5 years”，设 time_horizon = "5y"，target_year = 发布年份 + 5（或原文显式年份）。
-   - 若原文明确提及“未来10年 / next decade / 2035-2036”，设 time_horizon = "10y"，target_year = 发布年份 + 10（或原文显式年份）。
-   - 若原文未提及明确时间跨度（例如底层价值观、对当下现状的判断），强制设 time_horizon = "none" 且 target_year = null，严禁强行脑补为 3 年或 5 年！
+   - 必须根据传入的 published_at（原始发布日期）换算 target_year 与 time_horizon。
+   - 短期节奏（若原文明确指出数周至一年内的近端节点）：
+     * “下个月 / 未来1个月 / 几周内” -> time_horizon = "1m"
+     * “本季度 / 未来3个月 / 下季度” -> time_horizon = "3m"
+     * “未来半年 / 未来6个月 / 年中” -> time_horizon = "6m"
+     * “未来9个月 / 年底前3季度” -> time_horizon = "9m"
+     * “未来12个月 / 明年内战术节点” -> time_horizon = "12m"
+   - 长期战略：
+     * “未来1年 / by 2027 / within a year” -> time_horizon = "1y"，target_year = 发布年份 + 1（或原文显式年份）。
+     * “未来2-4年 / by 2029 / next few years” -> time_horizon = "3y"，target_year = 发布年份 + 3（或原文显式年份）。
+     * “未来5年 / by 2030-2031 / within 5 years” -> time_horizon = "5y"，target_year = 发布年份 + 5（或原文显式年份）。
+     * “未来10年 / next decade / 2035-2036” -> time_horizon = "10y"，target_year = 发布年份 + 10（或原文显式年份）。
+   - 若原文未提及明确时间跨度（例如底层价值观、学术论文方法论结论、对当下现状的判断），强制设 time_horizon = "none" 且 target_year = null，严禁强行脑补年份！
 
 2. 【证据强绑定（防幻觉核心）】
    - evidence_quote 必须是输入 raw_text 中真实存在的连续原句（保留原始语言与措辞），绝不允许改写、拼凑或凭空捏造。
    - 找不到连续原句支撑的观点必须直接丢弃。
 
 3. 【噪音过滤】
-   - 纯商业寒暄、感谢主办方、常规产品发布通告、无实质产业洞察的礼节性转发，直接返回 is_noise = true 且 viewpoints = []。
+   - 纯商业寒暄、感谢主办方、常规产品发布通告、无实质产业或科研洞察的礼节性转发，直接返回 is_noise = true 且 viewpoints = []。
 
 4. 【高密度提炼】
    - summary 必须为 50 字以内的中文高密度核心判断，直击因果与结论，禁用空泛形容词。
    - domain_tag 必须严格归类至以下 6 个标签之一：AI与世界模型、能源、具身智能、软件、生活、就业。
-   - viewpoint_type 必须严格归类至：value（长期底层价值观）、prediction（对未来节点的可证伪预测）、judgment（对当下格局或技术路线的现状判断）。`;
+   - viewpoint_type 必须严格归类至：value（长期底层价值观/科研方法论）、prediction（对未来节点的可证伪预测）、judgment（对当下格局、论文结论或技术路线的判断）。`;
 
 /**
  * Gemini API responseSchema matching ExtractionResultSchema
@@ -150,7 +158,7 @@ export const GEMINI_EXTRACTION_SCHEMA = {
           },
           time_horizon: {
             type: Type.STRING,
-            enum: ['3y', '5y', '10y', 'none'],
+            enum: ['1m', '3m', '6m', '9m', '12m', '1y', '3y', '5y', '10y', 'none'],
           },
           target_year: {
             type: Type.INTEGER,
@@ -223,6 +231,16 @@ export function normalizeHorizonAndYear(
   const baseYear = publishedAt.getUTCFullYear();
   if (typeof targetYear === 'number' && targetYear >= baseYear && targetYear <= baseYear + 25) {
     return { timeHorizon, targetYear };
+  }
+  if (timeHorizon === '1m') return { timeHorizon, targetYear: baseYear };
+  if (
+    timeHorizon === '3m' ||
+    timeHorizon === '6m' ||
+    timeHorizon === '9m' ||
+    timeHorizon === '12m' ||
+    timeHorizon === '1y'
+  ) {
+    return { timeHorizon, targetYear: baseYear + 1 };
   }
   const offset = timeHorizon === '3y' ? 3 : timeHorizon === '5y' ? 5 : 10;
   return { timeHorizon, targetYear: baseYear + offset };

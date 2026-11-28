@@ -8,7 +8,8 @@ import {
   type ExtractedViewpoint,
 } from './prompts.ts';
 import type { LeaderSkillConfig, SynthesisPoint } from '../db/schema.ts';
-import type { LeaderRecord, ViewpointRecord } from '../types/research.ts';
+import type { LeaderRecord, MatrixHorizon, ViewpointRecord } from '../types/research.ts';
+import { HORIZON_LABELS, HORIZON_TARGET_LABELS } from './format.ts';
 
 let sharedClient: GoogleGenAI | null = null;
 
@@ -155,7 +156,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 }
 
 export async function synthesizeHorizonConsensus(params: {
-  timeHorizon: '3y' | '5y' | '10y';
+  timeHorizon: MatrixHorizon;
   domainTag: string;
   viewpoints: Array<{
     id: string;
@@ -167,12 +168,7 @@ export async function synthesizeHorizonConsensus(params: {
   }>;
 }): Promise<{ consensus: SynthesisPoint[]; divergence: SynthesisPoint[] }> {
   const ai = getGeminiClient();
-  const horizonLabel =
-    params.timeHorizon === '3y'
-      ? '未来 3 年 (2029)'
-      : params.timeHorizon === '5y'
-        ? '未来 5 年 (2031)'
-        : '未来 10 年 (2036)';
+  const horizonLabel = `${HORIZON_LABELS[params.timeHorizon]} (${HORIZON_TARGET_LABELS[params.timeHorizon]})`;
 
   const contextLines = params.viewpoints
     .map(
@@ -512,5 +508,136 @@ ${vpSummary || '暂无额外观点，请基于人物背景提炼。'}`,
     useDatabaseViewpoints: params.currentSkill.useDatabaseViewpoints,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export async function synthesizeRoundtableConsensus(params: {
+  userPrompt: string;
+  leaderReplies: Array<{
+    leaderName: string;
+    company: string;
+    skillName: string;
+    reply: string;
+  }>;
+}): Promise<{
+  sharedBlindSpots: string[];
+  consensusPoints: string[];
+  coreDivergences: string[];
+  actionableNextStep: string;
+}> {
+  const ai = getGeminiClient();
+  const transcript = params.leaderReplies
+    .map(
+      (r, idx) =>
+        `=== 嘉宾 ${idx + 1}：${r.leaderName}（${r.company} · ${r.skillName}）===\n${r.reply}`
+    )
+    .join('\n\n');
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: `用户向多位大佬发起了一次「多大佬圆桌会诊」，原始输入如下：
+${params.userPrompt}
+
+以下是各位大佬各自调用独立 Skill 后给出的点评：
+${transcript}
+
+请作为圆桌主持人，为投资人/创业者提炼高密度总结：
+1. sharedBlindSpots（2-3条）：各位大佬共同指出的用户方案盲区或隐含风险；
+2. consensusPoints（2条）：即便立场不同，几位大佬依然达成一致的底层共识；
+3. coreDivergences（2-3条）：明确点名谁 vs 谁在路线、节奏或护城河定义上的核心分歧；
+4. actionableNextStep（1-2句话）：综合多方意见后，用户接下来 30 天最应验证的一个关键动作。`,
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          sharedBlindSpots: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          consensusPoints: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          coreDivergences: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          actionableNextStep: {
+            type: Type.STRING,
+          },
+        },
+        required: [
+          'sharedBlindSpots',
+          'consensusPoints',
+          'coreDivergences',
+          'actionableNextStep',
+        ],
+      },
+    },
+  });
+
+  const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+    sharedBlindSpots?: string[];
+    consensusPoints?: string[];
+    coreDivergences?: string[];
+    actionableNextStep?: string;
+  };
+
+  return {
+    sharedBlindSpots: parsed.sharedBlindSpots ?? [],
+    consensusPoints: parsed.consensusPoints ?? [],
+    coreDivergences: parsed.coreDivergences ?? [],
+    actionableNextStep:
+      parsed.actionableNextStep ?? '围绕上述最大分歧点设计一个低成本的 2 周验证实验。',
+  };
+}
+
+export async function generateWeeklyDigestSummary(params: {
+  scopeSummary: string;
+  highlights: Array<{
+    leaderName: string;
+    domainTag: string;
+    summary: string;
+    publishedAt: string;
+  }>;
+  shifts: Array<{
+    leaderName: string;
+    domainTag: string;
+    earlierYear: number;
+    earlierSummary: string;
+    laterYear: number;
+    laterSummary: string;
+  }>;
+}): Promise<string> {
+  const ai = getGeminiClient();
+  const hlText = params.highlights
+    .slice(0, 12)
+    .map((h, i) => `${i + 1}. [${h.publishedAt.slice(0, 10)} · ${h.domainTag}] ${h.leaderName}: ${h.summary}`)
+    .join('\n');
+
+  const shiftText = params.shifts
+    .slice(0, 5)
+    .map(
+      (s, i) =>
+        `${i + 1}. ${s.leaderName}（${s.domainTag}）：${s.earlierYear}年「${s.earlierSummary}」 → ${s.laterYear}年「${s.laterSummary}」`
+    )
+    .join('\n');
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: `请为机构投研用户撰写一份《本周共识偏移简报》执行摘要（不超过 220 字，分 3 个简洁短段落或要点，纯文本不要使用 Markdown 标题号），关注范围：${params.scopeSummary}。
+
+近期核心异动：
+${hlText || '暂无'}
+
+跨年份态度演变：
+${shiftText || '暂无'}`,
+    config: {
+      systemInstruction:
+        '你是顶级科技产业与二级市场首席策略师。风格冷峻克制、高信息密度，专门点出“共识正在悄悄移动的方向”和“最值得警惕的预期差”。',
+    },
+  });
+
+  return (response.text ?? '').trim();
 }
 
