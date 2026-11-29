@@ -19,14 +19,65 @@ import type {
 
 interface WeeklyDigestPanelProps {
   leaders: LeaderRecord[];
-  allViewpointsMap: Map<string, ViewpointRecord>;
+  onOpenEvidenceById: (id: string) => Promise<void>;
   onSelectEvidence: (vp: ViewpointRecord) => void;
   onOpenLeader: (leaderId: string) => void;
 }
 
+const PAGE_SIZE = 12;
+
+function DigestRows({ label, total, loadPage, onSelectEvidence }: {
+  label: string;
+  total: number;
+  loadPage: (offset: number) => Promise<ViewpointRecord[]>;
+  onSelectEvidence: (viewpoint: ViewpointRecord) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<ViewpointRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function loadMore() {
+    setLoading(true);
+    setError('');
+    try {
+      const page = await loadPage(rows.length);
+      if (page.length === 0 && rows.length < total) {
+        setError('列表已更新，请重新打开本期简报。');
+      } else {
+        setRows(previous => [...previous, ...page]);
+      }
+    } catch {
+      setError('加载材料失败，请重试。');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <details className="px-5 py-3 text-xs" onToggle={event => {
+      const visible = event.currentTarget.open;
+      setOpen(visible);
+      if (visible && total > 0 && rows.length === 0 && !loading && !error) void loadMore();
+    }}>
+      <summary className="cursor-pointer font-semibold">{label} · {total} 条</summary>
+      {open && (
+        <div className="mt-2">
+          {total === 0 && <p className="text-slate-500">本期没有匹配材料</p>}
+          {rows.map(v => <button type="button" key={v.id} onClick={() => onSelectEvidence(v)}
+            className="my-2 block text-left hover:underline">{v.sourcePublishedDate} · {v.leader.name} · {v.summary}</button>)}
+          {error && <p role="alert" className="mb-2 text-red-700">{error}</p>}
+          {rows.length < total && <button type="button" disabled={loading} onClick={() => void loadMore()}
+            className="text-blue-700 hover:underline dark:text-blue-400">{loading ? '正在加载…' : '加载更多'}</button>}
+        </div>
+      )}
+    </details>
+  );
+}
+
 export function WeeklyDigestPanel({
   leaders,
-  allViewpointsMap,
+  onOpenEvidenceById,
   onSelectEvidence,
   onOpenLeader,
 }: WeeklyDigestPanelProps) {
@@ -44,10 +95,13 @@ export function WeeklyDigestPanel({
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const buildQuery = (withAi = false) => {
+  const buildQuery = (withAi = false, archiveLimit = 0, archiveOffset = 0, archiveAsOf?: string) => {
     const params = new URLSearchParams();
     if (followedLeaderIds.length > 0) params.set('leaderIds', followedLeaderIds.join(','));
     if (followedDomains.length > 0) params.set('domains', followedDomains.join(','));
+    params.set('archiveLimit', String(archiveLimit));
+    params.set('archiveOffset', String(archiveOffset));
+    if (archiveAsOf) params.set('archiveAsOf', archiveAsOf);
     if (withAi) params.set('withAi', '1');
     return params.toString();
   };
@@ -55,13 +109,14 @@ export function WeeklyDigestPanel({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setDigest(null);
     setError(null);
     apiGet<WeeklyDigestResponse>(`/api/digest/weekly?${buildQuery(false)}`)
       .then((res) => {
         if (!cancelled) setDigest(res);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '加载每周共识偏移简报失败');
+        if (!cancelled) setError(err instanceof Error ? err.message : '加载每周公开发言简报失败');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -92,13 +147,13 @@ export function WeeklyDigestPanel({
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-x-2 text-xs">
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              本周共识偏移简报
+              我的研究周报
             </span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               ·
             </span>
             <span className="text-slate-500 dark:text-slate-400">
-              {digest?.scopeSummary ?? '全库 20 位大佬与 6 大赛道全景'}
+              {digest?.scopeSummary ?? '全部人物与赛道'}
             </span>
             {digest && (
               <>
@@ -106,7 +161,7 @@ export function WeeklyDigestPanel({
                   ·
                 </span>
                 <span className="font-mono tabular-nums text-blue-700 dark:text-blue-400">
-                  {digest.convergenceSignals.length} 项共振信号 / {digest.attitudeShifts.length} 条跨年偏移
+                  {new Date(digest.windowStart).toLocaleDateString('zh-CN', { timeZone: digest.timeZone })} 至 {new Date(digest.generatedAt).toLocaleDateString('zh-CN', { timeZone: digest.timeZone })}（北京时间）
                 </span>
               </>
             )}
@@ -139,7 +194,7 @@ export function WeeklyDigestPanel({
             )}
           </button>
 
-          <button
+          {digest?.aiAvailable && digest.watchlistHighlights.length > 0 && <button
             onClick={() => void handleGenerateAiSummary()}
             disabled={aiLoading}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap"
@@ -150,7 +205,7 @@ export function WeeklyDigestPanel({
               <Sparkles className="w-3.5 h-3.5" />
             )}
             {aiLoading ? '生成中...' : 'AI 生成周报摘要'}
-          </button>
+          </button>}
 
           <button
             onClick={() => setExpanded((v) => !v)}
@@ -243,28 +298,37 @@ export function WeeklyDigestPanel({
             </div>
           )}
 
-          {/* Optional AI Executive Briefing */}
-          {digest?.aiExecutiveSummary && (
-            <div className="px-5 py-4 bg-blue-50/40 dark:bg-blue-950/20 space-y-1.5">
-              <p className="text-xs font-semibold text-blue-800 dark:text-blue-300">
-                首席策略 AI 执行摘要
-              </p>
-              <p className="text-xs leading-6 text-slate-800 dark:text-slate-200 whitespace-pre-line">
-                {digest.aiExecutiveSummary}
-              </p>
-            </div>
+          {digest && (
+            <>
+              <div className="space-y-1.5 bg-blue-50/40 px-5 py-4 dark:bg-blue-950/20">
+                <p className="text-xs font-semibold text-blue-800 dark:text-blue-300">
+                  {digest.aiExecutiveSummary ? 'AI 周报摘要' : '本期概要'}
+                </p>
+                <p className="whitespace-pre-line text-xs leading-6 text-slate-800 dark:text-slate-200">
+                  {digest.aiExecutiveSummary || digest.basicSummary}
+                </p>
+              </div>
+              <DigestRows key={`recent-${digest.generatedAt}`} label="本期发言"
+                total={digest.watchlistHighlights.length}
+                loadPage={async offset => digest.watchlistHighlights.slice(offset, offset + PAGE_SIZE)}
+                onSelectEvidence={onSelectEvidence} />
+              <DigestRows key={`archive-${digest.generatedAt}`} label="本周补录的历史材料"
+                total={digest.backfilledTotal}
+                loadPage={async offset => (await apiGet<WeeklyDigestResponse>(
+                  `/api/digest/weekly?${buildQuery(false, PAGE_SIZE, offset, digest.generatedAt)}`
+                )).backfilled}
+                onSelectEvidence={onSelectEvidence} />
+            </>
           )}
 
-          {/* Two-Column Structured Digest: Convergence Signals vs Attitude Shifts */}
           {loading && !digest ? (
-            <div className="p-6 text-center text-xs text-slate-400">生成共识偏移简报中...</div>
+            <div className="p-6 text-center text-xs text-slate-400">正在生成本周公开发言简报…</div>
           ) : digest ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
-              {/* Left: Multi-Leader Convergence Signals */}
               <div className="p-5 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                    多位大佬同步提及的拐点共振
+                    多人关注
                   </h3>
                   <span className="font-mono tabular-nums text-slate-400">
                     {digest.convergenceSignals.length} 项
@@ -272,7 +336,7 @@ export function WeeklyDigestPanel({
                 </div>
 
                 {digest.convergenceSignals.length === 0 ? (
-                  <p className="text-xs text-slate-500">当前订阅范围内暂无多人共振信号。</p>
+                  <p className="text-xs text-slate-500">本周暂无多位人物发言的赛道。</p>
                 ) : (
                   <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
                     {digest.convergenceSignals.map((sig, i) => (
@@ -283,17 +347,25 @@ export function WeeklyDigestPanel({
                         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                           {sig.detail}
                         </p>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {sig.viewpointIds.map((id, index) => (
+                            <button key={id} type="button"
+                              className="text-[11px] text-blue-700 hover:underline dark:text-blue-400"
+                              onClick={() => void onOpenEvidenceById(id).catch(() => setError('加载引文失败'))}>
+                              {sig.leaders[index]} · 原声
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Right: Cross-Year Attitude Shifts */}
               <div className="p-5 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                    同议题跨年份态度演变监测
+                    历史发言对照
                   </h3>
                   <span className="font-mono tabular-nums text-slate-400">
                     {digest.attitudeShifts.length} 条
@@ -307,7 +379,6 @@ export function WeeklyDigestPanel({
                 ) : (
                   <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
                     {digest.attitudeShifts.map((shift, i) => {
-                      const latestVp = allViewpointsMap.get(shift.viewpointId);
                       return (
                         <div key={i} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
@@ -327,15 +398,16 @@ export function WeeklyDigestPanel({
                           <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
                             最新：{shift.laterSummary}
                           </p>
-                          {latestVp && (
+                          <button className="mr-4 text-xs text-blue-700" onClick={() => void onOpenEvidenceById(shift.earlierViewpointId).catch(() => setError('加载引文失败'))}>
+                            查看早期原声证据
+                          </button>
                             <button
-                              onClick={() => onSelectEvidence(latestVp)}
+                              onClick={() => void onOpenEvidenceById(shift.viewpointId).catch(() => setError('加载引文失败'))}
                               className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
                             >
                               查看最新原声证据
                               <ExternalLink className="w-3 h-3" />
                             </button>
-                          )}
                         </div>
                       );
                     })}

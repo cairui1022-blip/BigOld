@@ -1,4 +1,10 @@
-import { eq } from 'drizzle-orm';
+import type { DateDetails } from '../lib/viewpointDates.ts';
+import { and, eq, isNull } from 'drizzle-orm';
+import { COVERAGE_LEADERS, COVERAGE_SOURCES } from './seedIndustryCoverage.ts';
+import { NEXT_COVERAGE_LEADERS, NEXT_COVERAGE_SOURCES } from './seedNextCoverage.ts';
+import { VOICE_EXPANSION_SOURCES } from './seedVoiceExpansion.ts';
+import { DATED_VIEWPOINT_SOURCES } from './seedDatedViewpoints.ts';
+import { MULTI_CHANNEL_SOURCES } from './seedMultiChannelSources.ts';
 import { db } from './index.ts';
 import {
   atomicViewpoints,
@@ -49,6 +55,9 @@ interface GlobalViewpointSeed {
   targetYear: number | null;
   reasoningPremise: string;
   publishedAt: string;
+  sourceDateVerified?: boolean;
+  dateDetails?: DateDetails;
+  previousPublishedAt?: string;
 }
 
 export const GLOBAL_LEADERS_SEED: GlobalLeaderSeed[] = [
@@ -247,7 +256,7 @@ export const GLOBAL_LEADERS_SEED: GlobalLeaderSeed[] = [
   {
     name: 'Warren Buffett',
     nameCn: '沃伦·巴菲特',
-    title: 'Chairman & CEO',
+    title: 'Chairman Emeritus',
     company: 'Berkshire Hathaway',
     category: '金融投资与宏观',
     avatarInitials: 'WB',
@@ -339,7 +348,7 @@ export const GLOBAL_LEADERS_SEED: GlobalLeaderSeed[] = [
   {
     name: 'Tim Cook',
     nameCn: '蒂姆·库克',
-    title: 'CEO',
+    title: 'Executive Chair',
     company: 'Apple',
     category: '算力与科技巨头',
     avatarInitials: 'TC',
@@ -1140,6 +1149,59 @@ export const GLOBAL_VIEWPOINTS_SEED: GlobalViewpointSeed[] = [
   },
 ];
 
+const coverageLeaders: GlobalLeaderSeed[] = [...COVERAGE_LEADERS, ...NEXT_COVERAGE_LEADERS].map(leader => ({
+  ...leader,
+  avatarTone: 'bg-slate-700 text-white',
+  xHandle: null,
+  youtubeKeywords: [],
+  coreValues: [],
+}));
+
+const coverageRawByUrl = new Map<string, GlobalRawSeed>();
+const reviewedSources = [
+  ...COVERAGE_SOURCES,
+  ...VOICE_EXPANSION_SOURCES,
+  ...NEXT_COVERAGE_SOURCES,
+  ...MULTI_CHANNEL_SOURCES,
+  ...DATED_VIEWPOINT_SOURCES,
+];
+for (const source of reviewedSources) {
+  const existing = coverageRawByUrl.get(source.sourceUrl);
+  if (existing) {
+    existing.rawText += '\n\n' + source.evidenceQuote;
+  } else {
+    coverageRawByUrl.set(source.sourceUrl, {
+      key: source.sourceUrl,
+      leaderName: source.leaderName,
+      platform: source.platform ?? 'news',
+      sourceUrl: source.sourceUrl,
+      title: source.sourceTitle + '（原文节选）',
+      rawText: source.evidenceQuote,
+      publishedAt: source.sourcePublishedAt ?? source.publishedAt,
+    });
+  }
+}
+
+const coverageViewpoints: GlobalViewpointSeed[] = reviewedSources.map(source => ({
+  leaderName: source.leaderName,
+  rawKey: source.sourceUrl,
+  summary: source.summary,
+  evidenceQuote: source.evidenceQuote,
+  evidenceTranslation: source.evidenceTranslation,
+  videoTimestampSec: source.videoTimestampSec ?? null,
+  screenshotUrl: null,
+  sourceCitation: source.sourceTitle,
+  viewpointType: source.viewpointType ?? 'judgment',
+  domainTag: source.domainTag,
+  timeHorizon: source.timeHorizon ?? 'none',
+  targetYear: source.targetYear ?? null,
+  reasoningPremise: '',
+  publishedAt: source.publishedAt,
+  sourceDateVerified: true,
+  dateDetails: source.dateDetails,
+  previousPublishedAt: source.previousPublishedAt,
+}));
+
 /**
  * Idempotently syncs domestic China & international cross-industry leaders
  * along with their empirically verified live raw sources and viewpoints.
@@ -1148,8 +1210,17 @@ export async function syncGlobalLeaders(): Promise<void> {
   const existingLeaders = await db.select().from(leaders);
   const leaderByName = new Map(existingLeaders.map((l) => [l.name, l]));
 
+  const roleTransitions = [
+    { name: 'Tim Cook', previous: 'CEO', current: 'Executive Chair' },
+    { name: 'Warren Buffett', previous: 'Chairman & CEO', current: 'Chairman Emeritus' },
+  ];
+  for (const { name, previous, current } of roleTransitions) {
+    await db.update(leaders).set({ title: current })
+      .where(and(eq(leaders.name, name), eq(leaders.title, previous)));
+  }
+
   // 1. Insert missing global/domestic leaders
-  const missing = GLOBAL_LEADERS_SEED.filter((g) => !leaderByName.has(g.name));
+  const missing = [...GLOBAL_LEADERS_SEED, ...coverageLeaders].filter((g) => !leaderByName.has(g.name));
   if (missing.length > 0) {
     const inserted = await db
       .insert(leaders)
@@ -1184,7 +1255,8 @@ export async function syncGlobalLeaders(): Promise<void> {
   }
 
   // 2. Upsert raw contents
-  const rawRows = GLOBAL_RAW_CONTENTS.map((r) => {
+  const rawSeeds = [...GLOBAL_RAW_CONTENTS, ...coverageRawByUrl.values()];
+  const rawRows = rawSeeds.map((r) => {
     const l = leaderByName.get(r.leaderName);
     if (!l) return null;
     return {
@@ -1203,11 +1275,30 @@ export async function syncGlobalLeaders(): Promise<void> {
   }
 
   const allRaws = await db
-    .select({ id: rawContents.id, sourceUrl: rawContents.sourceUrl })
+    .select({
+      id: rawContents.id,
+      sourceUrl: rawContents.sourceUrl,
+      rawText: rawContents.rawText,
+      platform: rawContents.platform,
+      publishedAt: rawContents.publishedAt,
+    })
     .from(rawContents);
+  for (const raw of allRaws) {
+    const curated = coverageRawByUrl.get(raw.sourceUrl);
+    if (!curated) continue;
+    const missingExcerpts = curated.rawText.split('\n\n').filter(quote => !raw.rawText.includes(quote));
+    const patch: Partial<typeof rawContents.$inferInsert> = {};
+    if (missingExcerpts.length) patch.rawText = [raw.rawText, ...missingExcerpts].join('\n\n');
+    if (curated.platform !== 'news' && curated.platform !== raw.platform) patch.platform = curated.platform;
+    const publishedAt = new Date(curated.publishedAt);
+    if (publishedAt.getTime() !== raw.publishedAt.getTime()) patch.publishedAt = publishedAt;
+    if (Object.keys(patch).length > 0) {
+      await db.update(rawContents).set(patch).where(eq(rawContents.id, raw.id));
+    }
+  }
   const rawIdByUrl = new Map(allRaws.map((r) => [r.sourceUrl, r.id]));
   const rawIdByKey = new Map<string, string>();
-  for (const r of GLOBAL_RAW_CONTENTS) {
+  for (const r of rawSeeds) {
     const id = rawIdByUrl.get(r.sourceUrl);
     if (id) rawIdByKey.set(r.key, id);
   }
@@ -1221,7 +1312,7 @@ export async function syncGlobalLeaders(): Promise<void> {
     .from(atomicViewpoints);
   const existingVpKeys = new Set(existingVps.map((v) => `${v.leaderId}::${v.evidenceQuote}`));
 
-  const newVps = GLOBAL_VIEWPOINTS_SEED.map((v) => {
+  const newVps = [...GLOBAL_VIEWPOINTS_SEED, ...coverageViewpoints].map((v) => {
     const l = leaderByName.get(v.leaderName);
     if (!l) return null;
     const dedup = `${l.id}::${v.evidenceQuote}`;
@@ -1241,6 +1332,8 @@ export async function syncGlobalLeaders(): Promise<void> {
       targetYear: v.targetYear,
       reasoningPremise: v.reasoningPremise,
       publishedAt: new Date(v.publishedAt),
+      sourceDateVerified: v.sourceDateVerified ?? false,
+      dateDetails: v.dateDetails,
     };
   }).filter((x): x is NonNullable<typeof x> => x !== null);
 
@@ -1248,6 +1341,21 @@ export async function syncGlobalLeaders(): Promise<void> {
     await db.insert(atomicViewpoints).values(newVps);
   }
 
-  // Keep eq referenced cleanly if future updates need it
-  void eq;
+  // Upgrade curated clips already present before the source-date field existed.
+  for (const clip of coverageViewpoints) {
+    const rawContentId = rawIdByKey.get(clip.rawKey);
+    if (!rawContentId) continue;
+    await db.update(atomicViewpoints).set({ sourceDateVerified: true })
+      .where(and(eq(atomicViewpoints.rawContentId, rawContentId),
+        eq(atomicViewpoints.evidenceQuote, clip.evidenceQuote),
+        eq(atomicViewpoints.sourceDateVerified, false)));
+    const leaderId = leaderByName.get(clip.leaderName)?.id;
+    if (clip.dateDetails && leaderId) {
+      await db.update(atomicViewpoints).set({ dateDetails: clip.dateDetails, publishedAt: new Date(clip.publishedAt) })
+        .where(and(eq(atomicViewpoints.rawContentId, rawContentId),
+          eq(atomicViewpoints.leaderId, leaderId), eq(atomicViewpoints.evidenceQuote, clip.evidenceQuote),
+          eq(atomicViewpoints.publishedAt, new Date(clip.previousPublishedAt ?? clip.publishedAt)), isNull(atomicViewpoints.dateDetails)));
+    }
+  }
+
 }

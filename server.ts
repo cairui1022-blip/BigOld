@@ -1,5 +1,13 @@
+import { forecastWindowKey } from './src/lib/forecastTimeline.ts';
+import { DateDetailsSchema } from './src/lib/viewpointDateSchema.ts';
 import 'dotenv/config';
 import express from 'express';
+import { analyzeManualSource, transcribeLocalVideo, transcribeSourceVideo } from './src/lib/manualSource.ts';
+import { MAX_SOURCE_TEXT, MAX_SOURCE_VIDEO, SOURCE_VIDEO_TYPES } from './src/lib/manualSourceTypes.ts';
+import { manualPublicSourceUrl, publicEvidenceUrl } from './src/lib/sourceEvidence.ts';
+import { CandidateBatchSchema, reviewCandidates } from './src/db/candidateReview.ts';
+import { publicationWindow } from './src/lib/publicationWindow.ts';
+import { createHash } from 'node:crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
@@ -26,6 +34,7 @@ import {
 } from './src/db/users.ts';
 import {
   addNotebookItem,
+  importGuestWorkspace,
   buildWeeklyDigest,
   clearLeaderChatMessages,
   createLeader,
@@ -38,15 +47,19 @@ import {
   getLeaderProfile,
   getLeaderWithSkill,
   getPkComparison,
+  getPeopleCoverage,
   getUserWatchlist,
   listLeaderChatMessages,
   listLeaders,
   listPaperProductBridges,
   listUserNotebooks,
+  getViewpoint,
+  listViewpointPage,
   listViewpoints,
   listViewpointsWithEmbeddings,
+  PredictionReviewValidationError,
+  SourceEditValidationError,
   resetLeaderSkill,
-  saveHorizonSynthesis,
   saveIngestedContent,
   saveLeaderChatTurn,
   saveUserWatchlist,
@@ -120,7 +133,11 @@ const PatchViewpointBodySchema = z.object({
   videoTimestampSec: z.number().int().min(0).max(86400).nullable().optional(),
   screenshotUrl: SafeScreenshotUrlSchema,
   sourceCitation: z.string().max(300).nullable().optional(),
-  sourceUrl: z.string().url().max(600).optional(),
+  publishedAt: z.iso.date().optional(),
+  dateDetails: DateDetailsSchema.nullable().optional(),
+  sourceDateVerified: z.boolean().optional(),
+  sourceUrl: z.string().trim().max(600).refine(value => publicEvidenceUrl(value) !== null).optional(),
+  sourceEditScope: z.enum(['viewpoint', 'shared']).optional(),
   viewpointType: z.enum(VIEWPOINT_TYPES).optional(),
   domainTag: z.enum(DOMAIN_TAGS).optional(),
   timeHorizon: z.enum(TIME_HORIZONS).optional(),
@@ -138,7 +155,8 @@ const ClipperIngestBodySchema = z.object({
   title: z.string().max(200).optional(),
   sourceCitation: z.string().max(300).optional(),
   screenshotUrl: SafeScreenshotUrlSchema,
-  publishedAt: z.string().optional(),
+  publishedAt: z.iso.date().optional(),
+  sourceDateVerified: z.boolean().optional(),
   rawText: z.string().max(40000).optional(),
 });
 
@@ -151,6 +169,7 @@ const RagQueryBodySchema = z.object({
 const HorizonSynthesisBodySchema = z.object({
   timeHorizon: z.enum(MATRIX_HORIZONS),
   domainTag: z.string().default('all'),
+  leaderIds: z.array(z.string().uuid()).max(60).optional(),
 });
 
 const PatchLeaderAvatarSchema = z.object({
@@ -201,6 +220,13 @@ const CreateNotebookBodySchema = z.object({
 });
 
 const UpdateNotebookBodySchema = z.object({
+  tracking: z.object({
+    since: z.string().datetime(),
+    leaderIds: z.array(z.string().uuid()).max(200),
+    domains: z.array(z.enum(DOMAIN_TAGS)).max(30),
+    keyword: z.string().max(150),
+  }).nullable().optional(),
+  markReadId: z.string().uuid().optional(),
   title: z.string().min(1).max(120).optional(),
   thesisSummary: z.string().max(1000).nullable().optional(),
   domainTag: z.enum(DOMAIN_TAGS).optional(),
@@ -488,6 +514,15 @@ async function startServer() {
     }
   });
 
+  app.get('/api/admin/coverage', requireAdmin, async (_req, res) => {
+    try {
+      return res.json(await getPeopleCoverage());
+    } catch (error) {
+      console.error('Coverage dashboard failed:', error);
+      return res.status(500).json({ error: '加载人物覆盖看板失败。' });
+    }
+  });
+
   // Leaders CRUD
   app.get('/api/leaders', optionalAuth, async (_req, res) => {
     try {
@@ -560,27 +595,55 @@ async function startServer() {
   // Pulse Feed & Viewpoints CRUD
   app.get('/api/viewpoints', optionalAuth, async (req, res) => {
     try {
-      const daysParam = req.query.days ? Number(req.query.days) : null;
-      const leaderIdsParam =
-        typeof req.query.leaderIds === 'string' && req.query.leaderIds.trim().length > 0
-          ? req.query.leaderIds.split(',').filter(Boolean)
-          : undefined;
-
-      const viewpoints = await listViewpoints({
-        days: daysParam && !Number.isNaN(daysParam) ? daysParam : null,
+      const query = z.object({
+        dateBasis: z.enum(['source', 'recorded']).optional(),
+        day: z.iso.date().optional(),
+        days: z.coerce.number().int().min(1).max(366).optional(),
+        page: z.coerce.number().int().min(1).max(100000).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        leaderIds: z.string().transform(value => value.split(',')).pipe(z.array(z.string().uuid())).optional(),
+        watchLeaderIds: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(z.string().uuid())).optional(),
+        watchDomains: z.string().transform(value => value.split(',').filter(Boolean)).pipe(z.array(z.enum(DOMAIN_TAGS))).optional(),
+        verification: z.enum(['reviewed', 'pending']).optional(),
+      }).safeParse(req.query);
+      if (!query.success) return res.status(400).json({ error: '观点筛选参数无效' });
+      const { dateBasis, day, days, page, limit, leaderIds, watchLeaderIds, watchDomains, verification } = query.data;
+      const asOf = new Date();
+      const filters = {
+        dateBasis,
+        day,
+        days,
+        asOf,
+        watchLeaderIds,
+        watchDomains,
+        verification,
         domainTag: typeof req.query.domain === 'string' ? req.query.domain : null,
-        leaderIds: leaderIdsParam,
+        leaderIds,
         viewpointType: typeof req.query.type === 'string' ? req.query.type : null,
         timeHorizon: typeof req.query.horizon === 'string' ? req.query.horizon : null,
         platform: typeof req.query.platform === 'string' ? req.query.platform : null,
         search: typeof req.query.q === 'string' ? req.query.q : null,
-      });
-
-      res.json({ viewpoints });
+      };
+      const result = page === undefined
+        ? { viewpoints: await listViewpoints(filters) }
+        : await listViewpointPage(filters, limit, (page - 1) * limit);
+      const period = day ? publicationWindow(1, new Date(`${day}T00:00:00+08:00`)) : days ? publicationWindow(days, asOf) : null;
+      res.json({ ...result, ...(period && { windowStart: period.start.toISOString(), timeZone: period.timeZone }) });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : '加载观点流失败',
+        error: error instanceof Error ? error.message : '加载观点流失败'
       });
+    }
+  });
+
+  app.get('/api/viewpoints/:id', optionalAuth, async (req, res) => {
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: '无效的观点 ID' });
+    try {
+      const viewpoint = await getViewpoint(id.data);
+      return viewpoint ? res.json({ viewpoint }) : res.status(404).json({ error: '观点不存在' });
+    } catch {
+      return res.status(500).json({ error: '加载原声证据失败' });
     }
   });
 
@@ -601,7 +664,7 @@ async function startServer() {
       }
       return res.json({ viewpoint: updated });
     } catch (error) {
-      return res.status(500).json({
+      return res.status(error instanceof PredictionReviewValidationError || error instanceof SourceEditValidationError ? 400 : 500).json({
         error: error instanceof Error ? error.message : '更新观点失败',
       });
     }
@@ -647,15 +710,11 @@ async function startServer() {
       if (!parsed.success) {
         return res.status(400).json({ error: '研判参数无效' });
       }
-      const { timeHorizon, domainTag } = parsed.data;
-      const horizonsToFetch =
-        timeHorizon === '12m' || timeHorizon === '1y' ? ['12m', '1y'] : [timeHorizon];
-      const viewpoints = await listViewpoints({
-        timeHorizons: horizonsToFetch,
-        domainTag: domainTag === 'all' ? null : domainTag,
-      });
+      const { timeHorizon, domainTag, leaderIds } = parsed.data;
+      const matrix = await getHorizonMatrix({ timeHorizon, domainTag, leaderIds });
+      const entries = matrix.timeline.windows.find(window => window.key === forecastWindowKey(timeHorizon))!.entries;
 
-      if (viewpoints.length === 0) {
+      if (entries.length === 0) {
         return res.json({
           consensus: [],
           divergence: [],
@@ -666,21 +725,14 @@ async function startServer() {
       const result = await synthesizeHorizonConsensus({
         timeHorizon,
         domainTag,
-        viewpoints: viewpoints.map((v) => ({
+        viewpoints: entries.map(({ viewpoint: v, target }) => ({
           id: v.id,
           leaderName: v.leader.name,
           domainTag: v.domainTag,
-          targetYear: v.targetYear,
+          targetPeriod: target?.label,
           summary: v.summary,
           reasoningPremise: v.reasoningPremise,
         })),
-      });
-
-      await saveHorizonSynthesis({
-        timeHorizon,
-        domainTag,
-        consensus: result.consensus,
-        divergence: result.divergence,
       });
 
       return res.json({
@@ -733,7 +785,7 @@ async function startServer() {
         return res.status(400).json({ error: '请输入至少 2 个字符的投研问题' });
       }
       const { question, domainTag, leaderIds } = parsed.data;
-      const allVps = await listViewpointsWithEmbeddings();
+      const allVps = (await listViewpointsWithEmbeddings()).filter(viewpoint => viewpoint.sourceDateVerified);
 
       let pool = allVps;
       if (domainTag && domainTag !== 'all') {
@@ -764,7 +816,8 @@ async function startServer() {
       const chineseBigrams: string[] = [];
       const compactQ = question.replace(/\s+/g, '');
       for (let i = 0; i < compactQ.length - 1; i++) {
-        chineseBigrams.push(compactQ.slice(i, i + 2).toLowerCase());
+        const pair = compactQ.slice(i, i + 2);
+        if (/^\p{Script=Han}{2}$/u.test(pair)) chineseBigrams.push(pair);
       }
 
       const scored = pool.map((vp) => {
@@ -783,13 +836,15 @@ async function startServer() {
         }
         // Slight recency boost for 2026 viewpoints
         const year = new Date(vp.publishedAt).getUTCFullYear();
-        if (year >= 2026) score += 0.08;
+        if (score > 0 && year === new Date().getUTCFullYear()) score += 0.08;
 
         return { vp, score };
       });
 
       scored.sort((a, b) => b.score - a.score);
-      const top = scored.slice(0, 10);
+      const top = scored.filter(item => item.score > 0).slice(0, 10);
+      const insufficient = { question, answer: '现有材料不足以回答这个问题。', keyTakeaways: [], citations: [] };
+      if (!top.length) return res.json(insufficient);
 
       const ragResult = await generateRagAnswer({
         question,
@@ -805,6 +860,9 @@ async function startServer() {
         })),
       });
 
+      const cited = [...[ragResult.answer, ...ragResult.keyTakeaways].join(' ').matchAll(/\[(\d+)\]/g)]
+        .map(match => Number(match[1]));
+      if (!cited.length || cited.some(index => index < 1 || index > top.length)) return res.json(insufficient);
       const citations = top.map((item, idx) => {
         const { embedding: _emb, ...cleanVp } = item.vp;
         return {
@@ -812,7 +870,7 @@ async function startServer() {
           score: Number(item.score.toFixed(2)),
           viewpoint: cleanVp,
         };
-      });
+      }).filter(item => cited.includes(item.index));
 
       return res.json({
         question,
@@ -826,6 +884,91 @@ async function startServer() {
         error:
           error instanceof Error ? `跨大佬问答检索失败：${error.message}` : '跨大佬问答检索失败',
       });
+    }
+  });
+
+  for (const action of ['preview', 'confirm'] as const) {
+    app.post(`/api/clipper/candidates/${action}`, requireAdmin, async (req: AuthRequest, res) => {
+      const input = CandidateBatchSchema.safeParse(req.body);
+      if (!input.success) return res.status(400).json({ error: '每批需提交 1 至 200 条候选记录。' });
+      try {
+        return res.json(await reviewCandidates(input.data.rows, action === 'confirm' ? req.user!.uid : undefined));
+      } catch (error) {
+        console.error('Candidate review failed:', error);
+        return res.status(500).json({ error: '处理候选记录失败，请重试。' });
+      }
+    });
+  }
+
+  const SourcePreviewBody = z.object({
+    sourceUrl: z.string().trim().max(600).refine(value => !value || manualPublicSourceUrl(value) !== null).optional(),
+    sourceTitle: z.string().trim().max(300).optional(),
+    rawText: z.string().trim().max(MAX_SOURCE_TEXT).optional(),
+  }).refine(body => Boolean(body.sourceUrl || body.rawText));
+
+  app.post('/api/clipper/source/preview', requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = SourcePreviewBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: '请提供公开的 HTTP(S) 地址或有效的正文、字幕。' });
+    if (!checkRateLimit(`source-preview:${req.user!.uid}`, 24, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: '识别请求过多，请稍后再试。' });
+    }
+    try {
+      return res.json(await analyzeManualSource(parsed.data, await listLeaders()));
+    } catch (error) {
+      console.error('Manual source preview failed:', error);
+      return res.status(500).json({ error: '识别材料失败，请重试。' });
+    }
+  });
+
+  let localTranscriptionBusy = false;
+  app.post('/api/clipper/source/transcribe', requireAdmin,
+    (req: AuthRequest, res, next) => {
+      if (!req.is([...SOURCE_VIDEO_TYPES])) return res.status(415).json({ error: '请选择 MP4、WebM 或 MOV 视频。' });
+      if (!checkRateLimit(`source-transcribe:${req.user!.uid}`, 6, 10 * 60 * 1000)) {
+        return res.status(429).json({ error: '转写请求过多，请稍后再试。' });
+      }
+      return next();
+    },
+    express.raw({ type: [...SOURCE_VIDEO_TYPES], limit: MAX_SOURCE_VIDEO }),
+    async (req, res) => {
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: '视频文件为空。' });
+      if (localTranscriptionBusy) return res.status(429).json({ error: '另一段视频正在转写，请稍后再试。' });
+      localTranscriptionBusy = true;
+      try {
+        const local = await transcribeLocalVideo(req.body);
+        if (local.status === 'too-long') return res.status(422).json({ error: '本地转写支持 3 分钟以内的短视频。长视频可上传字幕。' });
+        if (local.status === 'no-audio' || local.status === 'invalid') {
+          return res.status(422).json({ error: '未能从视频读取音频。请检查文件，或上传字幕。' });
+        }
+        let rawText = local.rawText ?? '';
+        if (local.status === 'unavailable') {
+          if (!process.env.GEMINI_API_KEY?.trim()) {
+            return res.status(503).json({ error: '当前环境未配置视频转写。可粘贴逐字稿或上传字幕继续入库。' });
+          }
+          rawText = await transcribeSourceVideo({
+            data: req.body.toString('base64'),
+            mime_type: req.get('Content-Type')!.split(';')[0],
+          }, await listLeaders());
+        }
+        if (!rawText) return res.status(422).json({ error: '视频未识别出可用的逐字稿。可改用字幕文件。' });
+        return res.json({ rawText: rawText.slice(0, MAX_SOURCE_TEXT) });
+      } catch (error) {
+        console.error('Video transcription failed:', error);
+        return res.status(502).json({ error: '视频转写暂不可用。请重试，或上传字幕文件。' });
+      } finally {
+        localTranscriptionBusy = false;
+      }
+    },
+  );
+
+  app.post('/api/clipper/source/confirm', requireAdmin, async (req: AuthRequest, res) => {
+    const parsed = CandidateBatchSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: '请至少选一条待入库的引文。' });
+    try {
+      return res.json(await reviewCandidates(parsed.data.rows, req.user!.uid, 'manual-source'));
+    } catch (error) {
+      console.error('Manual source confirm failed:', error);
+      return res.status(500).json({ error: '确认入库失败，请重试。' });
     }
   });
 
@@ -865,7 +1008,8 @@ async function startServer() {
       }
 
       if (!sourceUrl) {
-        sourceUrl = `manual://clipper/${leader.id.slice(0, 8)}/${Date.now()}`;
+        const digest = createHash('sha256').update(rawText.normalize('NFKC').replace(/\s+/g, ' ')).digest('hex');
+        sourceUrl = `manual://clipper/${leader.id}/${digest}`;
       }
 
       const pubDate = publishedAt ? new Date(publishedAt) : new Date();
@@ -913,6 +1057,7 @@ async function startServer() {
         title: title?.trim() || `${leader.name} 手动投喂语料`,
         rawText,
         publishedAt: safePubDate,
+        sourceDateVerified: Boolean(parsed.data.sourceDateVerified && publishedAt && /^https?:\/\//i.test(sourceUrl)),
         status: extraction.isNoise ? 'noise' : 'processed',
         createdByUid: req.user!.uid,
         viewpoints: enrichedViewpoints,
@@ -1235,9 +1380,17 @@ async function startServer() {
         if (wl.domains.length > 0) domains = wl.domains;
       }
 
-      const digest = await buildWeeklyDigest({ leaderIds, domains });
+      const archive = z.object({
+        archiveLimit: z.coerce.number().int().min(0).max(100).optional(),
+        archiveOffset: z.coerce.number().int().min(0).max(100000).optional(),
+        archiveAsOf: z.iso.datetime().optional(),
+      }).safeParse(req.query);
+      if (!archive.success) return res.status(400).json({ error: '周报页码参数无效。' });
+      const digest = await buildWeeklyDigest({ leaderIds, domains, ...archive.data });
+      digest.aiAvailable = Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim()
+        || process.env.GOOGLE_GENAI_USE_VERTEXAI?.toLowerCase() === 'true');
 
-      if (req.query.withAi === '1') {
+      if (req.query.withAi === '1' && digest.aiAvailable && digest.watchlistHighlights.length > 0) {
         try {
           digest.aiExecutiveSummary = await generateWeeklyDigestSummary({
             scopeSummary: digest.scopeSummary,
@@ -1257,20 +1410,35 @@ async function startServer() {
             })),
           });
         } catch (aiErr) {
-          return res.status(500).json({
-            error:
-              aiErr instanceof Error
-                ? `AI 专属周报摘要生成失败：${aiErr.message}`
-                : 'AI 专属周报摘要生成失败',
-          });
+          console.warn('Weekly AI summary unavailable:', aiErr instanceof Error ? aiErr.name : 'unknown error');
+          digest.aiAvailable = false;
         }
       }
 
       return res.json(digest);
     } catch (error) {
       return res.status(500).json({
-        error: error instanceof Error ? error.message : '加载本周共识偏移简报失败',
+        error: error instanceof Error ? error.message : '加载本周公开发言简报失败',
       });
+    }
+  });
+
+  app.post('/api/workspace/import', requireAuth, async (req: AuthRequest, res) => {
+    const localId = z.string().min(1).max(120);
+    const schema = z.object({
+      deviceId:z.string().uuid(), watchlist:WatchlistBodySchema,
+      notebooks:z.array(CreateNotebookBodySchema.extend({
+        id:localId, tracking:UpdateNotebookBodySchema.shape.tracking, readIds:z.array(z.string().uuid()).optional(),
+        items:z.array(AddNotebookItemBodySchema.extend({id:localId})).max(2000),
+      })).max(200),
+    });
+    const input = schema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({error:'本机资料格式无法导入，原稿仍保存在本机。'});
+    try {
+      await importGuestWorkspace(req.user!.uid, input.data.deviceId, input.data.notebooks, input.data.watchlist);
+      return res.json({saved:true});
+    } catch {
+      return res.status(500).json({error:'导入失败，请重试。'});
     }
   });
 
@@ -1410,9 +1578,10 @@ async function startServer() {
     });
   }
 
-  const PORT = 3000;
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  const PORT = Number(process.env.PORT || 3000);
+  const host = process.env.HOST || '0.0.0.0';
+  app.listen(PORT, host, () => {
+    console.log(`Server listening on http://${host}:${PORT}`);
   });
 }
 

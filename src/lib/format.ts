@@ -1,3 +1,4 @@
+import { describeViewpointDates } from './viewpointDates.ts';
 import type {
   BridgeStage,
   NotebookItemType,
@@ -8,6 +9,9 @@ import type {
   ViewpointRecord,
   ViewpointType,
 } from '../types/research.ts';
+import { manualPublicSourceUrl, publicEvidenceUrl } from './sourceEvidence.ts';
+import { publicationDate } from './publicationWindow.ts';
+import { forecastProgress, forecastTarget } from './forecastTimeline.ts';
 
 export const VIEWPOINT_TYPE_LABELS: Record<ViewpointType, string> = {
   prediction: '趋势预测',
@@ -28,28 +32,45 @@ export const HORIZON_LABELS: Record<TimeHorizon, string> = {
   none: '无特定年限',
 };
 
-export const HORIZON_TARGET_LABELS: Record<Exclude<TimeHorizon, 'none'>, string> = {
-  '1m': '2026.12',
-  '3m': '2027 Q1',
-  '6m': '2027 Q2',
-  '9m': '2027 Q3',
-  '12m': '2027 Q4',
-  '1y': '2027',
-  '3y': '2029',
-  '5y': '2031',
-  '10y': '2036',
-};
+export function hasReviewEvidence(v: Pick<ViewpointRecord, 'verificationNote' | 'verificationEvidenceUrl'>) {
+  return Boolean(v.verificationNote?.trim() && publicEvidenceUrl(v.verificationEvidenceUrl));
+}
+
+export function predictionReviewStatus(v: ViewpointRecord, today = new Date()) {
+  if (v.viewpointType !== 'prediction') return null;
+  const asOf = publicationDate(today);
+  const waitingTone = 'text-amber-800 dark:text-amber-300';
+  if (!v.sourceDateVerified || !manualPublicSourceUrl(v.source?.sourceUrl)) {
+    return { label: '原话或发言日待核', tone: waitingTone, due: false };
+  }
+  const target = forecastTarget(v);
+  if (!target) return { label: '期限未明确', tone: VERIFICATION_TEXT_COLORS.pending, due: false };
+  const review = forecastProgress(v, asOf);
+  if (review) return { label: review.label, tone: VERIFICATION_TEXT_COLORS[v.verificationStatus], due: false };
+  const due = target.endsOn < asOf;
+  return due
+    ? { label: '已到期 · 结果待核', tone: waitingTone, due: true }
+    : { label: '结果待核', tone: VERIFICATION_TEXT_COLORS.pending, due: false };
+}
+
+export function isReviewDue(v: ViewpointRecord, today = new Date()) {
+  return predictionReviewStatus(v, today)?.due ?? false;
+}
 
 export const PLATFORM_LABELS: Record<PlatformType, string> = {
   youtube: 'YouTube 访谈',
+  podcast: '播客逐字稿',
+  interview: '媒体访谈与现场报道',
+  filing: '财报与监管披露',
   x: 'X (Twitter)',
+  social: '公开社交媒体',
   paper: '学术论文 / arXiv',
-  news: '深度报道',
+  news: '官方发布与公开信',
   manual: '手动投喂',
 };
 
 export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
-  pending: '待到期验证',
+  pending: '尚无复盘结果',
   fulfilled: '已兑现',
   partially_met: '部分兑现',
   delayed: '进度延期',
@@ -82,7 +103,7 @@ export const NOTEBOOK_ITEM_LABELS: Record<NotebookItemType, string> = {
 export function formatDateShort(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toISOString().slice(0, 10);
+  return publicationDate(d);
 }
 
 export function formatTimestampSec(sec: number | null | undefined): string | null {
@@ -120,26 +141,36 @@ export function getYouTubeThumbnailUrl(videoId: string): string {
 }
 
 export function formatMarkdownCitation(vp: ViewpointRecord): string {
-  const dateStr = formatDateShort(vp.publishedAt);
-  const targetStr = vp.targetYear ? ` | 目标年份: ${vp.targetYear}` : '';
+  const dates = describeViewpointDates(vp.sourcePublishedDate, vp.sourceDateVerified ? vp.dateDetails : null);
+  const published = dates.map(({ label, date }) => `${label} ${date}`).join(' · ') || '来源日期待核';
+  const dateStr = vp.sourceDateVerified ? published : `${published} · 引文待核`;
+  const sourceLabel = vp.sourceDateVerified ? '原始出处' : '待核出处';
+  const target = forecastTarget(vp);
+  const targetStr = target ? ` | 目标时间 ${target.label}` : '';
   const ts = formatTimestampSec(vp.videoTimestampSec);
   const citationText = vp.sourceCitation || vp.source?.title || (vp.source ? PLATFORM_LABELS[vp.source.platform] : '');
+  let url = vp.source?.sourceUrl;
+  if (url && extractYouTubeVideoId(url) && vp.videoTimestampSec != null) {
+    const video = new URL(url);
+    video.searchParams.set('t', String(vp.videoTimestampSec));
+    url = video.href;
+  }
   const sourceLine = vp.source
-    ? `- **准确出处**: [${citationText}](${vp.source.sourceUrl})${ts ? ` (${ts})` : ''}`
+    ? `- **${sourceLabel}**: [${citationText}](${url})${ts ? ` (${ts})` : ''}`
     : vp.sourceCitation
-      ? `- **准确出处**: ${vp.sourceCitation}`
+      ? `- **${sourceLabel}**: ${vp.sourceCitation}`
       : '';
   const premiseLine = vp.reasoningPremise ? `- **推演前提**: ${vp.reasoningPremise}` : '';
 
   return [
     `> **${vp.leader.name}${vp.leader.nameCn ? ` (${vp.leader.nameCn})` : ''}** · ${vp.leader.company} ${vp.leader.title}`,
     `> **核心观点**: ${vp.summary}`,
-    `> **原始文案（逐字原声）**: "${vp.evidenceQuote}"`,
+    `> **${vp.sourceDateVerified ? '原文节选' : '历史记录引文（待核）'}**: "${vp.evidenceQuote}"`,
     vp.evidenceTranslation && vp.evidenceTranslation !== vp.evidenceQuote
       ? `> **中文参考译文**: ${vp.evidenceTranslation}`
       : '',
     '',
-    `- **维度**: ${vp.domainTag} · ${VIEWPOINT_TYPE_LABELS[vp.viewpointType]}${targetStr} · 发布于 ${dateStr}`,
+    `- **维度**: ${vp.domainTag} · ${VIEWPOINT_TYPE_LABELS[vp.viewpointType]}${targetStr} · ${dateStr}`,
     premiseLine,
     sourceLine,
   ]
@@ -159,8 +190,10 @@ export function formatPkMarkdown(params: {
       ? '- 暂无该赛道入库观点'
       : vps
           .map(
-            (v) =>
-              `- **${v.targetYear ? `[${v.targetYear}] ` : ''}${v.summary}**\n  - 推演前提：${v.reasoningPremise ?? '无'}\n  - 原声证据："${v.evidenceQuote}"（${formatDateShort(v.publishedAt)}）`
+            (v) => {
+              const target = forecastTarget(v);
+              return `- **${target ? `[${target.label}] ` : ''}${v.summary}**\n  - 推演前提：${v.reasoningPremise ?? '无'}\n  - 引文："${v.evidenceQuote}"（${v.sourceDateVerified ? formatDateShort(v.publishedAt) : '刊期与引文待核'}）`;
+            },
           )
           .join('\n');
 
@@ -193,7 +226,7 @@ export function formatNotebookMarkdown(notebook: ResearchNotebookRecord): string
     if (item.viewpoint) {
       lines.push(
         '',
-        `> 原声证据（${item.viewpoint.leader.name} · ${formatDateShort(item.viewpoint.publishedAt)}）："${item.viewpoint.evidenceQuote}"`
+        `> 引文（${item.viewpoint.leader.name} · ${item.viewpoint.sourceDateVerified ? formatDateShort(item.viewpoint.publishedAt) : '刊期与引文待核'}）："${item.viewpoint.evidenceQuote}"`
       );
       if (item.viewpoint.source?.sourceUrl) {
         lines.push(`> 来源链接：${item.viewpoint.source.sourceUrl}`);

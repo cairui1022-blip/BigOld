@@ -105,3 +105,11 @@ export async function apiDelete<T>(url: string): Promise<T> {
   }
   return data as T;
 }
+
+export async function apiPostFile<T>(url: string, file: File, mime: string): Promise<T> {
+  const headers = await buildHeaders(false);
+  const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': mime }, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || `上传失败（${res.status}）`);
+  return data as T;
+}

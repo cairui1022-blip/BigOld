@@ -2,12 +2,12 @@ import type { CoreValueItem, LeaderSkillConfig, SynthesisPoint } from './schema.
 import type { DomainTag, MatrixHorizon, PlatformType, TimeHorizon, ViewpointType } from '../lib/constants.ts';
 
 export const FLAGSHIP_AVATAR_URLS: Record<string, string> = {
-  'Sam Altman': '/src/assets/images/portrait_sam_altman_1795855780028.jpg',
-  'Jensen Huang': '/src/assets/images/portrait_jensen_huang_1795855778701.jpg',
-  'Elon Musk': '/src/assets/images/portrait_elon_musk_1795855780879.jpg',
-  'Fei-Fei Li': '/src/assets/images/portrait_fei_fei_li_1795855782053.jpg',
-  'Geoffrey Hinton': '/src/assets/images/portrait_geoffrey_hinton_1795855782060.jpg',
-  'Richard Sutton': '/src/assets/images/portrait_richard_sutton_1795855782473.jpg',
+  'Sam Altman': '/assets/portraits/portrait_sam_altman_1795855780028.jpg',
+  'Jensen Huang': '/assets/portraits/portrait_jensen_huang_1795855778701.jpg',
+  'Elon Musk': '/assets/portraits/portrait_elon_musk_1795855780879.jpg',
+  'Fei-Fei Li': '/assets/portraits/portrait_fei_fei_li_1795855782053.jpg',
+  'Geoffrey Hinton': '/assets/portraits/portrait_geoffrey_hinton_1795855782060.jpg',
+  'Richard Sutton': '/assets/portraits/portrait_richard_sutton_1795855782473.jpg',
 };
 
 export interface ResearchSeedLeader {

@@ -1,3 +1,6 @@
+import { DateDetailsFields } from './DateDetailsFields.tsx';
+import type { DateDetails } from '../lib/viewpointDates.ts';
+import { hasReviewEvidence, isReviewDue } from '../lib/format.ts';
 import React, { useEffect, useState } from 'react';
 import {
   Check,
@@ -39,10 +42,14 @@ import type {
   ViewpointRecord,
   ViewpointType,
 } from '../types/research.ts';
+import { useAdminDraft } from '../lib/useAdminDraft.ts';
+import { ManualSourcePanel, type IntakeProgress, type SupplementInput } from './ManualSourcePanel.tsx';
+import { CoveragePanel } from './CoveragePanel.tsx';
+import { CandidateReviewPanel } from './CandidateReviewPanel.tsx';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
 import { SkillEditorPanel } from './SkillEditorPanel.tsx';
 
-export type AdminTab = 'clipper' | 'skills' | 'curate' | 'sources';
+export type AdminTab = 'clipper' | 'skills' | 'curate' | 'sources' | 'candidates' | 'coverage';
 
 interface AdminClipperViewProps {
   leaders: LeaderRecord[];
@@ -65,6 +72,8 @@ export function AdminClipperView({
   onOpenChatWithLeader,
 }: AdminClipperViewProps) {
   const { isAdmin } = useAuth();
+  const [queueProgress, setQueueProgress] = useAdminDraft<Record<string, IntakeProgress>>('candidate-progress', {});
+  const [supplement, setSupplement] = useState<SupplementInput | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
 
   useEffect(() => {
@@ -78,7 +87,11 @@ export function AdminClipperView({
   const [title, setTitle] = useState('');
   const [sourceCitation, setSourceCitation] = useState('');
   const [clipperScreenshotUrl, setClipperScreenshotUrl] = useState('');
-  const [publishedAt, setPublishedAt] = useState(new Date().toISOString().slice(0, 10));
+  const [publishedAt, setPublishedAt] = useState('');
+  const [sourceDateVerified, setSourceDateVerified] = useState(false);
+  const [editDateDetails, setEditDateDetails] = useState<DateDetails>({});
+  const [editPublishedAt, setEditPublishedAt] = useState('');
+  const [editSourceDateVerified, setEditSourceDateVerified] = useState(false);
   const [rawText, setRawText] = useState('');
   const [ingesting, setIngesting] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
@@ -99,6 +112,7 @@ export function AdminClipperView({
   const [editEvidenceTranslation, setEditEvidenceTranslation] = useState('');
   const [editSourceCitation, setEditSourceCitation] = useState('');
   const [editSourceUrl, setEditSourceUrl] = useState('');
+  const [editSharedSource, setEditSharedSource] = useState(false);
   const [editTimestampSec, setEditTimestampSec] = useState('');
   const [editScreenshotUrl, setEditScreenshotUrl] = useState('');
   const [editPremise, setEditPremise] = useState('');
@@ -181,6 +195,7 @@ export function AdminClipperView({
         sourceCitation: sourceCitation.trim() || undefined,
         screenshotUrl: clipperScreenshotUrl.trim() || undefined,
         publishedAt,
+        sourceDateVerified,
         rawText: rawText.trim() || undefined,
       });
       setIngestResult(res);
@@ -196,11 +211,15 @@ export function AdminClipperView({
 
   const openEditModal = (vp: ViewpointRecord) => {
     setEditingVp(vp);
+    setEditDateDetails(vp.dateDetails ?? {});
+    setEditPublishedAt(vp.sourcePublishedDate ?? formatDateShort(vp.publishedAt));
+    setEditSourceDateVerified(vp.sourceDateVerified);
     setEditSummary(vp.summary);
     setEditEvidenceQuote(vp.evidenceQuote);
     setEditEvidenceTranslation(vp.evidenceTranslation ?? '');
     setEditSourceCitation(vp.sourceCitation ?? '');
     setEditSourceUrl(vp.source?.sourceUrl ?? '');
+    setEditSharedSource(false);
     setEditTimestampSec(
       vp.videoTimestampSec !== null && vp.videoTimestampSec !== undefined
         ? String(vp.videoTimestampSec)
@@ -218,6 +237,17 @@ export function AdminClipperView({
     setCurateError(null);
   };
 
+  const openExistingViewpoint = async (id: string) => {
+    try {
+      const { viewpoint } = await apiGet<{ viewpoint: ViewpointRecord }>(`/api/viewpoints/${id}`);
+      setActiveTab('curate');
+      openEditModal(viewpoint);
+    } catch (err) {
+      setActiveTab('curate');
+      setCurateError(err instanceof Error ? err.message : '加载已有观点失败');
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingVp) return;
@@ -232,19 +262,24 @@ export function AdminClipperView({
         trimmedSourceUrl !== (editingVp.source?.sourceUrl ?? '') &&
         /^https?:\/\//i.test(trimmedSourceUrl);
 
+      const dateChanged = editPublishedAt !== formatDateShort(editingVp.publishedAt);
+      const detailsChanged = JSON.stringify(editDateDetails) !== JSON.stringify(editingVp.dateDetails ?? {});
       await apiPatch(`/api/viewpoints/${editingVp.id}`, {
         summary: editSummary.trim(),
+        ...(dateChanged || detailsChanged || sourceUrlChanged ? { dateDetails: editDateDetails } : {}),
+        ...(dateChanged ? { publishedAt: editPublishedAt } : {}),
+        sourceDateVerified: editSourceDateVerified,
         evidenceQuote: editEvidenceQuote.trim(),
         evidenceTranslation: editEvidenceTranslation.trim() || null,
         sourceCitation: editSourceCitation.trim() || null,
         videoTimestampSec: parsedTs !== null && !Number.isNaN(parsedTs) ? parsedTs : null,
         screenshotUrl: editScreenshotUrl.trim() || null,
-        ...(sourceUrlChanged ? { sourceUrl: trimmedSourceUrl } : {}),
+        ...(sourceUrlChanged ? { sourceUrl: trimmedSourceUrl, sourceEditScope: editSharedSource ? 'shared' : 'viewpoint' } : {}),
         reasoningPremise: editPremise.trim() || null,
         domainTag: editDomain,
         viewpointType: editType,
         timeHorizon: editHorizon,
-        targetYear: editHorizon === 'none' ? null : parsedYear,
+        targetYear: parsedYear,
         verificationStatus: editVerificationStatus,
         verificationNote: editVerificationNote.trim() || null,
         verificationEvidenceUrl: editVerificationEvidenceUrl.trim() || null,
@@ -317,12 +352,17 @@ export function AdminClipperView({
     }
   };
 
+  const [reviewFilter, setReviewFilter] = useState('all');
   const filteredCurate = allVps.filter((v) => {
+    if (reviewFilter === 'due' && !isReviewDue(v)) return false;
+    if (reviewFilter === 'evidence'
+        && (v.viewpointType !== 'prediction' || v.verificationStatus === 'pending' || hasReviewEvidence(v))) return false;
     const q = curateSearch.trim().toLowerCase();
     if (!q) return true;
     return (
       v.summary.toLowerCase().includes(q) ||
       v.leader.name.toLowerCase().includes(q) ||
+      v.leader.nameCn?.toLowerCase().includes(q) ||
       v.domainTag.toLowerCase().includes(q)
     );
   });
@@ -343,7 +383,9 @@ export function AdminClipperView({
         <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto shrink-0 overflow-x-auto max-w-full">
           {[
             { id: 'skills', label: '大佬 Skill 配置' },
-            { id: 'clipper', label: '手动投喂入库' },
+            { id: 'clipper', label: '补充材料' },
+            { id: 'candidates', label: '候选审核台' },
+            { id: 'coverage', label: '人物覆盖看板' },
             { id: 'curate', label: '观点纠偏管理' },
             { id: 'sources', label: '人物信源与规范' },
           ].map((t) => (
@@ -374,9 +416,28 @@ export function AdminClipperView({
         />
       )}
 
+      <div hidden={activeTab !== 'candidates'}>
+        <CandidateReviewPanel onImported={onDataChanged} onOpenExisting={openExistingViewpoint}
+          queueProgress={queueProgress} onOpenManual={() => setActiveTab('clipper')} onSupplement={input => { setSupplement(input); setActiveTab('clipper'); }} />
+      </div>
+      <div hidden={activeTab !== 'clipper'}>
+        <ManualSourcePanel leaders={leaders} onImported={onDataChanged} onOpenExisting={openExistingViewpoint}
+          prefill={supplement} onPrefillUsed={() => setSupplement(null)}
+          onQueueProgress={(id, progress) => setQueueProgress(previous => ({ ...previous, [id]: progress }))} />
+      </div>
+
+      {activeTab === 'coverage' && <CoveragePanel onReviewPerson={name => {
+        setCurateSearch(name);
+        setReviewFilter('all');
+        setActiveTab('curate');
+      }} />}
+
       {/* TAB 1: Manual Clipper & AI Extraction */}
       {activeTab === 'clipper' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-4">
+          <details className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <summary className="cursor-pointer text-xs font-semibold">高级投喂（指定人物与 AI 拆解）</summary>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handleIngest}
             className="lg:col-span-7 p-5 rounded-lg bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 space-y-4"
@@ -441,10 +502,12 @@ export function AdminClipperView({
                 <input
                   type="date"
                   value={publishedAt}
-                  onChange={(e) => setPublishedAt(e.target.value)}
+                  onChange={(e) => { setSourceDateVerified(false); setPublishedAt(e.target.value); }}
                   className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                   required
                 />
+                <span className="block text-xs"><input type="checkbox" checked={sourceDateVerified}
+                  onChange={(e) => setSourceDateVerified(e.target.checked)} /> 已核对出处、原话和日期</span>
               </label>
             </div>
 
@@ -650,6 +713,8 @@ export function AdminClipperView({
               </div>
             )}
           </aside>
+            </div>
+          </details>
         </div>
       )}
 
@@ -665,6 +730,12 @@ export function AdminClipperView({
               className="w-full sm:w-80 h-9 px-3 text-xs rounded-md bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
             />
             <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              <select aria-label="复盘待办" value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}
+                className="mr-3 rounded border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-900">
+                <option value="all">全部观点</option>
+                <option value="due">待复盘</option>
+                <option value="evidence">待补证据</option>
+              </select>
               共 {filteredCurate.length} 条记录
             </span>
           </div>
@@ -836,7 +907,7 @@ export function AdminClipperView({
                   type="url"
                   value={newAvatarUrl}
                   onChange={(e) => setNewAvatarUrl(e.target.value)}
-                  placeholder="头像图片 URL（选填，留空自动生成编辑风肖像）"
+                  placeholder="头像图片 URL（选填，留空显示人物缩写）"
                   className="w-full h-9 px-3 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 />
               </div>
@@ -944,6 +1015,15 @@ export function AdminClipperView({
               </button>
             </div>
 
+            <label className="flex flex-wrap gap-2 items-center text-xs">
+              观点日期
+              <input type="date" required value={editPublishedAt} onChange={(event) => {
+                setEditPublishedAt(event.target.value); setEditSourceDateVerified(false);
+              }} />
+            </label>
+            <DateDetailsFields details={editDateDetails} onChange={next => { setEditDateDetails(next); setEditSourceDateVerified(false); }} />
+            <label className="block text-xs"><input type="checkbox" checked={editSourceDateVerified}
+              onChange={(event) => setEditSourceDateVerified(event.target.checked)} /> 已核对出处、原话和日期</label>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 核心观点摘要（50字以内）
@@ -964,7 +1044,7 @@ export function AdminClipperView({
               <textarea
                 rows={3}
                 value={editEvidenceQuote}
-                onChange={(e) => setEditEvidenceQuote(e.target.value)}
+                onChange={(e) => { setEditSourceDateVerified(false); setEditEvidenceQuote(e.target.value); }}
                 className="w-full p-2.5 text-xs leading-relaxed rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 required
               />
@@ -1017,11 +1097,18 @@ export function AdminClipperView({
               <input
                 type="url"
                 value={editSourceUrl}
-                onChange={(e) => setEditSourceUrl(e.target.value)}
+                onChange={(e) => { setEditDateDetails({}); setEditSourceDateVerified(false); setEditSourceUrl(e.target.value); }}
                 placeholder="https://..."
                 className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
               />
             </label>
+
+            {editingVp.source && editSourceUrl.trim() && editSourceUrl.trim() !== editingVp.source.sourceUrl && (
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={editSharedSource} onChange={event => setEditSharedSource(event.target.checked)} />
+                同时修改共用该出处的其他引文，并将其标记为待核对
+              </label>
+            )}
 
             <div className="space-y-1.5">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300 block">
@@ -1145,7 +1232,7 @@ export function AdminClipperView({
                   type="number"
                   value={editTargetYear}
                   onChange={(e) => setEditTargetYear(e.target.value)}
-                  disabled={editHorizon === 'none'}
+                  disabled={editType !== 'prediction' && editHorizon === 'none'}
                   placeholder="2029"
                   className="w-full h-9 px-2.5 text-xs font-mono rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-40"
                 />
@@ -1153,15 +1240,15 @@ export function AdminClipperView({
             </div>
 
             {/* Prediction Track Record Calibration Section */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            {editType === 'prediction' && <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                预测事后复盘校准（Track Record）
+                预测结果复盘
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    核验状态
+                    复盘结果
                   </span>
                   <select
                     value={editVerificationStatus}
@@ -1180,7 +1267,7 @@ export function AdminClipperView({
 
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    公开佐证链接（选填）
+                    公开佐证链接
                   </span>
                   <input
                     type="url"
@@ -1194,7 +1281,7 @@ export function AdminClipperView({
 
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  客观事实核验说明（限财报、出货量或产品发布事实）
+                  核验说明
                 </span>
                 <textarea
                   rows={2}
@@ -1204,8 +1291,10 @@ export function AdminClipperView({
                   className="w-full p-2.5 text-xs rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 />
               </label>
-            </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">新增或修改复盘结果时需填写核验说明和公开佐证链接。</p>
+            </div>}
 
+            {curateError && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{curateError}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

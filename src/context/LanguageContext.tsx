@@ -18,6 +18,13 @@ const DOMAIN_EN_MAP: Record<string, string> = {
   '软件': 'Software',
   '生活': 'Daily Life & Macro',
   '就业': 'Jobs & Workforce',
+  '半导体与算力基础设施': 'Semiconductors & Compute Infrastructure',
+  '电力与电网': 'Power & Grids',
+  '汽车与自动驾驶': 'Automotive & Autonomous Driving',
+  '金融与资本配置': 'Finance & Capital Allocation',
+  '公共政策与治理': 'Public Policy & Governance',
+  '医药与生命科学': 'Pharma & Life Sciences',
+  '工业制造与物流': 'Industrial Manufacturing & Logistics',
 };
 
 const CATEGORY_EN_MAP: Record<string, string> = {
@@ -28,7 +35,10 @@ const CATEGORY_EN_MAP: Record<string, string> = {
   '能源与基础设施': 'Energy & Infrastructure',
   '智能汽车与消费制造': 'Smart EV & Consumer Tech',
   '金融投资与宏观': 'Finance, Investing & Macro',
+  '公共政策与治理': 'Public Policy & Governance',
   '电商互联网与云': 'Internet, E-Commerce & Cloud',
+  '医药与生命科学': 'Pharma & Life Sciences',
+  '工业制造与物流': 'Industrial Manufacturing & Logistics',
 };
 
 const HORIZON_EN_MAP: Record<string, string> = {
@@ -52,6 +62,9 @@ const VIEWPOINT_TYPE_EN_MAP: Record<string, string> = {
 
 const PLATFORM_EN_MAP: Record<string, string> = {
   youtube: 'YouTube Video',
+  podcast: 'Podcast Transcript',
+  interview: 'Interview & Event Coverage',
+  filing: 'Earnings & Filings',
   x: 'X (Twitter)',
   paper: 'Academic Paper',
   news: 'Official Release',

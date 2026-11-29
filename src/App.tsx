@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BookMarked,
@@ -51,7 +51,7 @@ const NAV_GROUPS: Array<{
     groupEn: 'Research',
     items: [
       { id: 'pulse', labelZh: '近期异动流', labelEn: 'Pulse Feed', icon: Activity },
-      { id: 'matrix', labelZh: '年限对比矩阵', labelEn: 'Horizon Matrix', icon: Grid2x2 },
+      { id: 'matrix', labelZh: '预测时间线', labelEn: 'Forecast Timeline', icon: Grid2x2 },
       { id: 'bridge', labelZh: '科研→产业追踪', labelEn: 'Lab to Market', icon: FlaskConical },
       { id: 'leaders', labelZh: '大佬思想库', labelEn: 'Leaders', icon: Users },
     ],
@@ -140,7 +140,7 @@ function WorkspaceShell({
 }: WorkspaceShellProps) {
   const { user, openAuthModal, signOutUser, authError } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<NavTab>('pulse');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => new URLSearchParams(window.location.search).get('tab') === 'matrix' ? 'matrix' : 'pulse');
   const [selectedLeaderId, setSelectedLeaderId] = useState<string | null>(null);
   const [chatLeaderId, setChatLeaderId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -155,7 +155,7 @@ function WorkspaceShell({
 
   // Global Research Data
   const [leaders, setLeaders] = useState<LeaderRecord[]>([]);
-  const [allViewpoints, setAllViewpoints] = useState<ViewpointRecord[]>([]);
+  const [notebookViewpoints, setNotebookViewpoints] = useState<ViewpointRecord[]>([]);
   const [refreshTick] = useState(0);
 
   // Global Evidence Drawer & Dual PK Modal
@@ -167,12 +167,8 @@ function WorkspaceShell({
 
   const loadCoreData = useCallback(async () => {
     try {
-      const [leadersRes, vpsRes] = await Promise.all([
-        apiGet<{ leaders: LeaderRecord[] }>('/api/leaders'),
-        apiGet<{ viewpoints: ViewpointRecord[] }>('/api/viewpoints'),
-      ]);
-      setLeaders(leadersRes.leaders);
-      setAllViewpoints(vpsRes.viewpoints);
+      const { leaders: rows } = await apiGet<{ leaders: LeaderRecord[] }>('/api/leaders');
+      setLeaders(rows);
     } catch (err) {
       console.error('Failed to bootstrap research data:', err);
     }
@@ -180,15 +176,28 @@ function WorkspaceShell({
 
   useEffect(() => {
     void loadCoreData();
+    window.addEventListener('focus', loadCoreData);
+    return () => window.removeEventListener('focus', loadCoreData);
   }, [loadCoreData, refreshTick]);
 
-  const allViewpointsMap = useMemo(() => {
-    const map = new Map<string, ViewpointRecord>();
-    for (const v of allViewpoints) {
-      map.set(v.id, v);
-    }
-    return map;
-  }, [allViewpoints]);
+  useEffect(() => {
+    if (activeTab !== 'notebooks') return;
+    let active = true;
+    const refresh = () => apiGet<{ viewpoints: ViewpointRecord[] }>('/api/viewpoints')
+      .then(({ viewpoints }) => { if (active) setNotebookViewpoints(viewpoints); })
+      .catch(console.error);
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [activeTab]);
+
+  const openEvidenceById = async (id: string) => {
+    const { viewpoint } = await apiGet<{ viewpoint: ViewpointRecord }>(`/api/viewpoints/${encodeURIComponent(id)}`);
+    setEvidenceVp(viewpoint);
+  };
 
   const handleOpenLeader = (leaderId: string) => {
     setSelectedLeaderId(leaderId);
@@ -407,7 +416,7 @@ function WorkspaceShell({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {allViewpoints.length} {t('条原子观点', 'Viewpoints')}
+              {leaders.reduce((total, leader) => total + (leader.viewpointCount ?? 0), 0)} {t('条原子观点', 'Viewpoints')}
             </span>
           </div>
 
@@ -435,7 +444,7 @@ function WorkspaceShell({
             <PulseFeedView
               key={`pulse-${refreshTick}`}
               leaders={leaders}
-              allViewpointsMap={allViewpointsMap}
+              onOpenEvidenceById={openEvidenceById}
               onSelectEvidence={setEvidenceVp}
               onOpenLeader={handleOpenLeader}
               onStartPk={(leaderId, domainTag) => handleStartPk(leaderId, domainTag)}
@@ -446,7 +455,6 @@ function WorkspaceShell({
             <HorizonMatrixView
               key={`matrix-${refreshTick}`}
               leaders={leaders}
-              allViewpointsMap={allViewpointsMap}
               onSelectEvidence={setEvidenceVp}
               onOpenLeader={handleOpenLeader}
               onStartPkPair={handleStartPkPair}
@@ -484,6 +492,8 @@ function WorkspaceShell({
 
           {activeTab === 'notebooks' && (
             <ThesisNotebookView
+              viewpoints={notebookViewpoints}
+              leaders={leaders}
               onSelectEvidence={setEvidenceVp}
               onOpenLeader={handleOpenLeader}
             />
@@ -507,7 +517,7 @@ function WorkspaceShell({
         onChatWithLeader={handleOpenChatWithLeader}
         onViewpointUpdated={(updated) => {
           setEvidenceVp(updated);
-          setAllViewpoints((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+          setNotebookViewpoints((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
         }}
       />
 

@@ -38,7 +38,7 @@ interface ResearchWorkspaceContextValue {
   }) => Promise<ResearchNotebookRecord>;
   updateNotebook: (
     notebookId: string,
-    patch: { title?: string; thesisSummary?: string | null; domainTag?: DomainTag }
+    patch: { title?: string; thesisSummary?: string | null; domainTag?: DomainTag; tracking?: ResearchNotebookRecord['tracking']; markReadId?: string }
   ) => Promise<void>;
   deleteNotebook: (notebookId: string) => Promise<void>;
   addItemToNotebook: (
@@ -251,7 +251,7 @@ export function ResearchWorkspaceProvider({ children }: { children: React.ReactN
   const updateNotebook = useCallback(
     async (
       notebookId: string,
-      patch: { title?: string; thesisSummary?: string | null; domainTag?: DomainTag }
+      patch: { title?: string; thesisSummary?: string | null; domainTag?: DomainTag; tracking?: ResearchNotebookRecord['tracking']; markReadId?: string }
     ) => {
       if (user) {
         await apiPatch(`/api/notebooks/${encodeURIComponent(notebookId)}`, patch);
@@ -261,6 +261,8 @@ export function ResearchWorkspaceProvider({ children }: { children: React.ReactN
           nb.id === notebookId
             ? {
                 ...nb,
+                  tracking: patch.tracking === undefined ? nb.tracking : patch.tracking,
+                  readIds: patch.markReadId ? Array.from(new Set([...(nb.readIds ?? []), patch.markReadId])) : nb.readIds,
                 title: patch.title !== undefined ? patch.title.trim() : nb.title,
                 thesisSummary:
                   patch.thesisSummary !== undefined ? patch.thesisSummary : nb.thesisSummary,

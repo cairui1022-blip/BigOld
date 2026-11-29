@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from './index.ts';
 import { atomicViewpoints, rawContents } from './schema.ts';
 import { extractYouTubeVideoId, getYouTubeThumbnailUrl } from '../lib/format.ts';
@@ -425,4 +425,50 @@ export async function syncVerifiedProvenance(): Promise<void> {
         .where(eq(atomicViewpoints.id, vp.id));
     }
   }
+}
+
+
+// The source date can be corrected independently of the legacy excerpt's attribution.
+const legacySourceDates = {
+  'https://www.youtube.com/watch?v=4Gpo3EoYd-8': '2024-05-23',
+  'https://www.youtube.com/watch?v=JN3KPFbWCy8': '2023-11-09',
+  'https://www.youtube.com/watch?v=jvqFAi7vkBc': '2024-03-18',
+  'https://www.youtube.com/watch?v=LCEmiRjPEtQ': '2025-06-19',
+  'https://blog.samaltman.com/three-observations': '2025-02-09',
+  'https://darioamodei.com/machines-of-loving-grace': '2024-10-11',
+  'https://arxiv.org/abs/2111.06377': '2021-11-11',
+  'https://arxiv.org/abs/2212.13345': '2022-12-27',
+  'https://arxiv.org/abs/2502.15657': '2025-02-21',
+  'https://arxiv.org/abs/2501.12948': '2025-01-22',
+  'https://arxiv.org/abs/2506.09985': '2025-06-11',
+  'https://arxiv.org/abs/2511.13720': '2025-11-17',
+  'https://arxiv.org/abs/2208.11173': '2022-08-23',
+  'https://www.apple.com/newsroom/2024/06/introducing-apple-intelligence-for-iphone-ipad-and-mac': '2024-06-10',
+  'https://www.nature.com/articles/s41586-024-07487-w': '2024-05-08',
+  'https://www.aramco.com/en/news-media/speeches/2024/ceraweek-keynote-speech-by-amin-h-nasser': '2024-03-18',
+  'https://www.figure.ai/news/helix': '2025-02-20',
+} as const;
+
+export function knownLegacySourceDate(sourceUrl: string): string | null {
+  if (!URL.canParse(sourceUrl)) return null;
+  const url = new URL(sourceUrl);
+  const video = url.searchParams.get('v');
+  const key = url.origin + url.pathname.replace(/\/$/, '') + (video ? '?v=' + video : '');
+  return legacySourceDates[key as keyof typeof legacySourceDates] ?? null;
+}
+
+export async function correctLegacySourceDates() {
+  const rows = await db.select({ id: rawContents.id, url: rawContents.sourceUrl }).from(rawContents);
+  await db.transaction(async tx => {
+    for (const raw of rows) {
+      const day = knownLegacySourceDate(raw.url);
+      if (!day) continue;
+      const publishedAt = new Date(day);
+      await tx.update(atomicViewpoints).set({ publishedAt })
+        .where(and(eq(atomicViewpoints.rawContentId, raw.id), eq(atomicViewpoints.sourceDateVerified, false),
+          ne(atomicViewpoints.publishedAt, publishedAt)));
+      await tx.update(rawContents).set({ publishedAt })
+        .where(and(eq(rawContents.id, raw.id), ne(rawContents.publishedAt, publishedAt)));
+    }
+  });
 }

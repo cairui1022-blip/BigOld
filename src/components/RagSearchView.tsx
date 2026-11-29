@@ -1,8 +1,9 @@
+import { forecastTarget } from '../lib/forecastTimeline.ts';
+import { formatMarkdownCitation } from '../lib/format.ts';
 import React, { useState } from 'react';
 import { Check, Copy, ExternalLink, Loader2, Search, SendHorizontal } from 'lucide-react';
 import { apiPost } from '../lib/api.ts';
 import { DOMAIN_TAGS } from '../lib/constants.ts';
-import { formatDateShort } from '../lib/format.ts';
 import { localizeDomain, useLanguage } from '../context/LanguageContext.tsx';
 import type { RagQueryResponse, ViewpointRecord } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
@@ -58,7 +59,7 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
     const refs = result.citations
       .map(
         (c) =>
-          `[${c.index}] ${c.viewpoint.leader.name} (${c.viewpoint.leader.company}, ${formatDateShort(c.viewpoint.publishedAt)}): ${c.viewpoint.summary} — "${c.viewpoint.evidenceQuote}"`
+          `[${c.index}] ${formatMarkdownCitation(c.viewpoint)}`
       )
       .join('\n');
     const md = `## 投研问答：${result.question}\n\n${result.answer}\n\n### 核心要点\n${result.keyTakeaways.map((k) => `- ${k}`).join('\n')}\n\n### 引用原声证据\n${refs}`;
@@ -223,7 +224,7 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
                       <span className="font-mono tabular-nums text-slate-400 mr-1.5">
                         0{idx + 1}.
                       </span>
-                      {pt}
+                      {renderAnswerWithCitations(pt)}
                     </li>
                   ))}
                 </ul>
@@ -242,7 +243,7 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
                 召回证据清单（点击角标溯源）
               </h3>
               <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                Top {result.citations.length}
+                实际引用 {result.citations.length} 条
               </span>
             </div>
 
@@ -269,7 +270,7 @@ export function RagSearchView({ onSelectEvidence, onOpenLeader }: RagSearchViewP
                       </button>
                     </div>
                     <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-                      {c.viewpoint.targetYear ? `目标 ${c.viewpoint.targetYear}` : formatDateShort(c.viewpoint.publishedAt)}
+                      {forecastTarget(c.viewpoint)?.label ?? (c.viewpoint.sourcePublishedDate || '日期待核')}
                     </span>
                   </div>
 

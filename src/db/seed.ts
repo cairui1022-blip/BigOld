@@ -1,5 +1,5 @@
-import { eq, isNull } from 'drizzle-orm';
-import { db } from './index.ts';
+import { eq, isNull, sql } from 'drizzle-orm';
+import { db, sourceIngestionLock } from './index.ts';
 import {
   atomicViewpoints,
   horizonSyntheses,
@@ -17,7 +17,7 @@ import {
   RESEARCH_LEADERS,
 } from './seedResearchAndHorizons.ts';
 import { syncUpgradesData } from './seedUpgrades.ts';
-import { syncVerifiedProvenance } from './seedProvenanceFix.ts';
+import { correctLegacySourceDates, syncVerifiedProvenance } from './seedProvenanceFix.ts';
 import { syncGlobalLeaders } from './seedGlobalLeaders.ts';
 
 let seedPromise: Promise<void> | null = null;
@@ -46,7 +46,7 @@ async function syncResearchAndExtensions(): Promise<void> {
       });
     }
     const flagshipUrl = FLAGSHIP_AVATAR_URLS[row.name];
-    if (!row.avatarUrl && flagshipUrl) {
+    if (flagshipUrl && (!row.avatarUrl || row.avatarUrl.startsWith('/src/assets/images/'))) {
       patch.avatarUrl = flagshipUrl;
     }
     if (Object.keys(patch).length > 0) {
@@ -219,6 +219,7 @@ async function syncResearchAndExtensions(): Promise<void> {
 
   // 8. Ensure verified live provenance URLs, citations, and video keyframe screenshots
   await syncVerifiedProvenance();
+  await correctLegacySourceDates();
 }
 
 export async function ensureDatabaseSeeded(): Promise<void> {
@@ -227,6 +228,39 @@ export async function ensureDatabaseSeeded(): Promise<void> {
 
   seedPromise = (async () => {
     try {
+      await db.transaction(async tx => {
+        await tx.execute(sourceIngestionLock);
+        await tx.execute(sql`
+          do $$
+          begin
+            if not exists (
+              select 1 from pg_attribute
+              where attrelid = 'atomic_viewpoints'::regclass and attname = 'date_details' and not attisdropped
+            ) then
+              alter table atomic_viewpoints add column date_details jsonb;
+            end if;
+            if exists (
+              select 1 from pg_constraint
+              where conrelid = 'raw_contents'::regclass
+                and conname = 'raw_contents_leader_id_leaders_id_fk'
+                and confdeltype <> 'n'
+            ) then
+              alter table raw_contents
+                drop constraint raw_contents_leader_id_leaders_id_fk,
+                add constraint raw_contents_leader_id_leaders_id_fk
+                  foreign key (leader_id) references leaders(id) on delete set null;
+            end if;
+            if exists (
+              select 1 from pg_attribute
+              where attrelid = 'raw_contents'::regclass and attname = 'leader_id' and attnotnull
+            ) then
+              alter table raw_contents alter column leader_id drop not null;
+            end if;
+          end $$;
+        `);
+        await tx.update(atomicViewpoints).set({ sourceDateVerified: false })
+          .where(sql`${atomicViewpoints.rawContentId} is null and ${atomicViewpoints.sourceDateVerified}`);
+      });
       const existing = await db.select({ id: leaders.id }).from(leaders).limit(1);
       if (existing.length > 0) {
         await syncResearchAndExtensions();

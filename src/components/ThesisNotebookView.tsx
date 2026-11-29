@@ -1,3 +1,4 @@
+import { GuestImportPanel } from './GuestImportPanel.tsx';
 import React, { useEffect, useState } from 'react';
 import {
   Check,
@@ -18,15 +19,19 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import { useResearchWorkspace } from '../context/ResearchWorkspaceContext.tsx';
-import type { ViewpointRecord } from '../types/research.ts';
+import { NotebookTrackingPanel } from './NotebookTrackingPanel.tsx';
+import type { LeaderRecord, ViewpointRecord } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
 
 interface ThesisNotebookViewProps {
+  viewpoints: ViewpointRecord[];
+  leaders: LeaderRecord[];
   onSelectEvidence: (vp: ViewpointRecord) => void;
   onOpenLeader: (leaderId: string) => void;
 }
 
 export function ThesisNotebookView({
+  viewpoints, leaders,
   onSelectEvidence,
   onOpenLeader,
 }: ThesisNotebookViewProps) {
@@ -141,6 +146,7 @@ export function ThesisNotebookView({
 
   return (
     <div className="space-y-6">
+      {user && <GuestImportPanel key={user.uid} account={user.displayName || user.email || user.phone || user.uid} />}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -360,6 +366,8 @@ export function ThesisNotebookView({
                 </div>
               </div>
 
+              <NotebookTrackingPanel key={activeNotebook.id} notebook={activeNotebook} leaders={leaders}
+                viewpoints={viewpoints} onSelectEvidence={onSelectEvidence} />
               {/* Collected Items List */}
               <div className="rounded-lg bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">

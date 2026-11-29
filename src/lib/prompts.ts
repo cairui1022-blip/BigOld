@@ -107,7 +107,7 @@ export const EXTRACTION_SYSTEM_PROMPT = `你是顶级产业与前沿科研投研
 
 4. 【高密度提炼】
    - summary 必须为 50 字以内的中文高密度核心判断，直击因果与结论，禁用空泛形容词。
-   - domain_tag 必须严格归类至以下 6 个标签之一：AI与世界模型、能源、具身智能、软件、生活、就业。
+   - domain_tag 必须严格归类至以下标签之一：${DOMAIN_TAGS.join("、")}。
    - viewpoint_type 必须严格归类至：value（长期底层价值观/科研方法论）、prediction（对未来节点的可证伪预测）、judgment（对当下格局、论文结论或技术路线的判断）。`;
 
 /**
@@ -154,7 +154,7 @@ export const GEMINI_EXTRACTION_SCHEMA = {
           },
           domain_tag: {
             type: Type.STRING,
-            enum: ['AI与世界模型', '能源', '具身智能', '软件', '生活', '就业'],
+            enum: [...DOMAIN_TAGS],
           },
           time_horizon: {
             type: Type.STRING,

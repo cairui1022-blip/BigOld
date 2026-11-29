@@ -1,5 +1,7 @@
+import type { DateDetails } from '../lib/viewpointDates.ts';
 import { relations } from 'drizzle-orm';
 import {
+  boolean,
   integer,
   jsonb,
   pgTable,
@@ -75,10 +77,8 @@ export const leaders = pgTable('leaders', {
 
 export const rawContents = pgTable('raw_contents', {
   id: uuid('id').defaultRandom().primaryKey(),
-  leaderId: uuid('leader_id')
-    .references(() => leaders.id, { onDelete: 'cascade' })
-    .notNull(),
-  platform: text('platform').notNull(), // 'x' | 'youtube' | 'news' | 'paper' | 'manual'
+  leaderId: uuid('leader_id').references(() => leaders.id, { onDelete: 'set null' }),
+  platform: text('platform').notNull(),
   sourceUrl: text('source_url').notNull().unique(),
   title: text('title'),
   rawText: text('raw_text').notNull(),
@@ -111,6 +111,8 @@ export const atomicViewpoints = pgTable('atomic_viewpoints', {
   verificationNote: text('verification_note'),
   verificationEvidenceUrl: text('verification_evidence_url'),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  sourceDateVerified: boolean('source_date_verified').default(false).notNull(),
+  dateDetails: jsonb('date_details').$type<DateDetails>(),
   embedding: jsonb('embedding').$type<number[]>(),
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -147,6 +149,9 @@ export const userWatchlists = pgTable('user_watchlists', {
 });
 
 export const researchNotebooks = pgTable('research_notebooks', {
+  guestImportKey: text('guest_import_key').unique(),
+  tracking: jsonb('tracking').$type<import('../types/research.ts').NotebookTracking>(),
+  readIds: text('read_ids').array().default([]).notNull(),
   id: uuid('id').defaultRandom().primaryKey(),
   userUid: text('user_uid').notNull(),
   title: text('title').notNull(),
@@ -157,6 +162,7 @@ export const researchNotebooks = pgTable('research_notebooks', {
 });
 
 export const notebookItems = pgTable('notebook_items', {
+  guestImportKey: text('guest_import_key').unique(),
   id: uuid('id').defaultRandom().primaryKey(),
   notebookId: uuid('notebook_id')
     .references(() => researchNotebooks.id, { onDelete: 'cascade' })

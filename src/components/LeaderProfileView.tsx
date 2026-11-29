@@ -1,3 +1,8 @@
+import { forecastTarget } from '../lib/forecastTimeline.ts';
+import { ForecastEntryCard } from './ForecastEntryCard.tsx';
+import { ViewpointDates } from './ViewpointDates.tsx';
+import { ViewpointEvidenceStatus } from './ViewpointEvidenceStatus.tsx';
+import { publicEvidenceUrl } from '../lib/sourceEvidence.ts';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -12,8 +17,8 @@ import { apiGet } from '../lib/api.ts';
 import { LEADER_CATEGORIES } from '../lib/constants.ts';
 import {
   formatDateShort,
-  VERIFICATION_LABELS,
-  VERIFICATION_TEXT_COLORS,
+  PLATFORM_LABELS,
+  predictionReviewStatus,
   VIEWPOINT_TYPE_LABELS,
 } from '../lib/format.ts';
 import { localizeCategory, useLanguage } from '../context/LanguageContext.tsx';
@@ -24,6 +29,7 @@ import type {
   ViewpointRecord,
 } from '../types/research.ts';
 import { LeaderAvatar } from './LeaderAvatar.tsx';
+import { LeaderBiographySection } from './LeaderBiographySection.tsx';
 
 interface LeaderProfileViewProps {
   leaders: LeaderRecord[];
@@ -35,6 +41,16 @@ interface LeaderProfileViewProps {
 }
 
 const CATEGORIES = ['全部人物', ...LEADER_CATEGORIES] as const;
+const SEARCH_ALIASES: Record<string, string> = {
+  'John Ternus': '苹果CEO 苹果首席执行官',
+  'Larry Page': '谷歌联合创始人',
+  'Sergey Brin': '谷歌联合创始人 谢尔盖布林',
+  'Mark Zuckerberg': '扎克伯克 扎克伯格',
+};
+
+function normalizeSearch(value: string) {
+  return value.toLowerCase().replace(/[\s·・\-]+/g, '');
+}
 
 export function LeaderProfileView({
   leaders,
@@ -48,11 +64,12 @@ export function LeaderProfileView({
   const { lang, t } = useLanguage();
   const [category, setCategory] = useState<string>('全部人物');
   const [search, setSearch] = useState('');
-  const [profile, setProfile] = useState<LeaderProfileResponse | null>(null);
+  const [loadedProfile, setProfile] = useState<LeaderProfileResponse | null>(null);
+  const profile = loadedProfile?.leader.id === selectedLeaderId ? loadedProfile : null;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [evolutionDomain, setEvolutionDomain] = useState<string>('');
-  const [roadmapMode, setRoadmapMode] = useState<'long' | 'short'>('long');
+  const [roadmapMode, setRoadmapMode] = useState<'future' | 'archive'>('future');
 
   useEffect(() => {
     if (!selectedLeaderId) {
@@ -85,15 +102,13 @@ export function LeaderProfileView({
   }, [selectedLeaderId]);
 
   const filteredLeaders = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeSearch(search);
     return leaders.filter((l) => {
       if (category !== '全部人物' && l.category !== category) return false;
       if (!q) return true;
       return (
-        l.name.toLowerCase().includes(q) ||
-        (l.nameCn ?? '').toLowerCase().includes(q) ||
-        l.company.toLowerCase().includes(q) ||
-        l.title.toLowerCase().includes(q)
+        [l.name, l.nameCn ?? '', l.company, l.title, SEARCH_ALIASES[l.name] ?? '']
+          .some(value => normalizeSearch(value).includes(q))
       );
     });
   }, [leaders, category, search]);
@@ -109,8 +124,8 @@ export function LeaderProfileView({
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               {t(
-                '覆盖国内海外 AI、科研、算力、具身智能、新能源、智能汽车、金融投资与互联网各行业领军人物，研读底层信条、长期路线图与跨年观点演变。',
-                'Cross-industry global & China leaders spanning AI, academia, semiconductors, robotics, energy, smart EVs, finance & internet — with core values, roadmaps, and quote timelines.'
+                '追踪国内外科技、能源、医药、制造物流、金融和政策领域人物的公开观点与时间线。',
+                'Follow public statements and timelines from leaders across technology, energy, life sciences, manufacturing, logistics, finance and policy.'
               )}
             </p>
           </div>
@@ -233,6 +248,16 @@ export function LeaderProfileView({
 
   // Single Leader Deep-Dive Profile
   const evolutionDomains = profile ? Object.keys(profile.evolutionByDomain) : [];
+  const now = new Date();
+  const twoYearsAgo = new Date(now);
+  twoYearsAgo.setUTCFullYear(now.getUTCFullYear() - 2);
+  const earliestRecentDay = formatDateShort(twoYearsAgo.toISOString());
+  const latestRecentDay = formatDateShort(now.toISOString());
+  const recentStatements = profile?.allViewpoints.filter(viewpoint => {
+    const day = formatDateShort(viewpoint.publishedAt);
+    return viewpoint.sourceDateVerified && day >= earliestRecentDay && day <= latestRecentDay;
+  }) ?? [];
+
   const activeTimeline =
     profile && evolutionDomain ? profile.evolutionByDomain[evolutionDomain] ?? [] : [];
 
@@ -286,6 +311,31 @@ export function LeaderProfileView({
                     已入库 {profile.allViewpoints.length} 条原子观点
                   </span>
                 </div>
+                {profile.portraitCredit?.kind === 'illustration' && (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {t('AI 绘制肖像', 'AI-generated portrait')}
+                    {profile.portraitCredit.referenceUrl && (
+                      <a
+                        href={profile.portraitCredit.referenceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ml-2 underline underline-offset-2 hover:text-slate-900 dark:hover:text-slate-200"
+                      >
+                        {t('查看绘制参考', 'Reference photo')}
+                      </a>
+                    )}
+                  </p>
+                )}
+                {profile.portraitCredit?.kind === 'photo' && (
+                  <a
+                    href={profile.portraitCredit.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-block max-w-full break-words text-xs text-slate-500 underline underline-offset-2 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    {t('照片（头像裁切）', 'Photo (cropped)')} · {profile.portraitCredit.author} · {profile.portraitCredit.license}
+                  </a>
+                )}
               </div>
             </div>
 
@@ -326,6 +376,8 @@ export function LeaderProfileView({
 
       {profile && (
         <>
+          <LeaderBiographySection biography={profile.biography} />
+
           {/* Section 1: Core Values (Horizontal 3-5 Cards) */}
           <section className="space-y-3">
             <div className="flex items-baseline justify-between">
@@ -365,154 +417,45 @@ export function LeaderProfileView({
             )}
           </section>
 
-          {/* Section 2: Long-Term (1y/3y/5y/10y) & Short-Term (1/3/6/9/12m) Roadmap */}
-          <section className="space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <section aria-label="个人预测时间线" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  02. 未来战略路线图与短期节奏
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  覆盖长期战略（1/3/5/10年）与短期节奏（1/3/6/9/12个月），点击任意节点溯源原声或论文。
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">预测与战略时间线</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  基准日 {profile.forecastTimeline.asOf} · 相对期限从发言或署名原文首发日计算
                 </p>
               </div>
-
-              <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto shrink-0">
-                <button
-                  onClick={() => setRoadmapMode('long')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    roadmapMode === 'long'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  长期（1/3/5/10年）
-                </button>
-                <button
-                  onClick={() => setRoadmapMode('short')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    roadmapMode === 'short'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-50 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  短期（1/3/6/9/12个月）
-                </button>
+              <div className="flex flex-wrap gap-1">
+                {(['future', 'archive'] as const).map(mode => <button type="button" key={mode}
+                  aria-pressed={roadmapMode === mode} onClick={() => setRoadmapMode(mode)}
+                  className={`rounded-md border px-3 py-1.5 text-xs ${roadmapMode === mode
+                    ? 'border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100'
+                    : 'border-slate-200 dark:border-slate-800'}`}>
+                  {mode === 'future' ? '未来十年' : '其他预测记录'}
+                </button>)}
               </div>
             </div>
-
-            {roadmapMode === 'long' ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-                {(
-                  [
-                    { key: '1y', title: '未来 1 年', year: '2027' },
-                    { key: '3y', title: '未来 3 年', year: '2029' },
-                    { key: '5y', title: '未来 5 年', year: '2031' },
-                    { key: '10y', title: '未来 10 年', year: '2036' },
-                  ] as const
-                ).map((col) => {
-                  const items = profile.roadmap[col.key];
-                  return (
-                    <div
-                      key={col.key}
-                      className="rounded-lg bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 flex flex-col"
-                    >
-                      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {col.title}
-                        </span>
-                        <span className="text-xs font-mono tabular-nums text-blue-700 dark:text-blue-400">
-                          {col.year}
-                        </span>
-                      </div>
-
-                      <div className="p-4 flex-1 divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {items.length === 0 ? (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 py-4">
-                            暂无该年限的明确公开预测（系统严禁 AI 脑补年份）。
-                          </p>
-                        ) : (
-                          items.map((vp) => (
-                            <button
-                              key={vp.id}
-                              onClick={() => onSelectEvidence(vp)}
-                              className="w-full text-left py-3 first:pt-0 last:pb-0 space-y-1.5 group"
-                            >
-                              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                                <span className="font-medium text-slate-700 dark:text-slate-300">
-                                  {vp.domainTag}
-                                  {vp.source?.platform === 'paper' ? ' · 论文' : ''}
-                                </span>
-                                <span className="font-mono tabular-nums">
-                                  {formatDateShort(vp.publishedAt)}
-                                </span>
-                              </div>
-                              <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
-                                {vp.summary}
-                              </p>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            {roadmapMode === 'future' ? (
+              profile.forecastTimeline.windows.some(window => window.entries.length) ? (
+                profile.forecastTimeline.windows.filter(window => window.entries.length).map(window => (
+                  <section key={window.key} className="space-y-2">
+                    <h3 className="text-xs font-semibold">{window.label} · {window.from} 至 {window.through}</h3>
+                    {window.entries.map(entry => <ForecastEntryCard key={entry.viewpoint.id} entry={entry} onSelectEvidence={onSelectEvidence} asOf={profile.forecastTimeline.asOf} />)}
+                  </section>
+                ))
+              ) : <p className="text-xs text-slate-500 dark:text-slate-400">未来十年暂无期限明确且可回查的记录。</p>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                {(
-                  [
-                    { key: '1m', title: '未来 1 个月', sub: '2026.12' },
-                    { key: '3m', title: '未来 3 个月', sub: '2027 Q1' },
-                    { key: '6m', title: '未来 6 个月', sub: '2027 Q2' },
-                    { key: '9m', title: '未来 9 个月', sub: '2027 Q3' },
-                    { key: '12m', title: '未来 12 个月', sub: '2027 Q4' },
-                  ] as const
-                ).map((col) => {
-                  const items = profile.roadmap[col.key];
-                  return (
-                    <div
-                      key={col.key}
-                      className="rounded-lg bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 flex flex-col"
-                    >
-                      <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {col.title}
-                        </span>
-                        <span className="text-[11px] font-mono tabular-nums text-blue-700 dark:text-blue-400 whitespace-nowrap">
-                          {col.sub}
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 flex-1 divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {items.length === 0 ? (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 py-3">
-                            暂无该窗口公开节奏节点。
-                          </p>
-                        ) : (
-                          items.map((vp) => (
-                            <button
-                              key={vp.id}
-                              onClick={() => onSelectEvidence(vp)}
-                              className="w-full text-left py-2.5 first:pt-0 last:pb-0 space-y-1.5 group"
-                            >
-                              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                                <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
-                                  {vp.domainTag}
-                                  {vp.source?.platform === 'paper' ? ' · 论文' : ''}
-                                </span>
-                              </div>
-                              <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
-                                {vp.summary}
-                              </p>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              ([
+                ['expired', '已到期'], ['undated', '期限未明确'], ['beyond', '超过十年'], ['unverified', '信源待核'],
+              ] as const).map(([key, label]) => {
+                const entries = profile.forecastTimeline[key];
+                return <details key={key} className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+                  <summary className="cursor-pointer text-xs font-semibold">{label} · {entries.length} 条</summary>
+                  <div className="mt-2 space-y-2">
+                    {entries.map(entry => <ForecastEntryCard key={entry.viewpoint.id} entry={entry} onSelectEvidence={onSelectEvidence} asOf={profile.forecastTimeline.asOf} />)}
+                  </div>
+                </details>;
+              })
             )}
           </section>
 
@@ -528,7 +471,7 @@ export function LeaderProfileView({
                 </p>
               </div>
               <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                已核验 {profile.trackRecord.totalCalibrated} 条 · 待到期 {profile.trackRecord.pending} 条
+                有佐证 {profile.trackRecord.totalCalibrated} 条 · 待补证据 {profile.trackRecord.calibratedViewpoints.length - profile.trackRecord.totalCalibrated} 条
               </span>
             </div>
 
@@ -561,7 +504,7 @@ export function LeaderProfileView({
                   tone: 'text-red-700 dark:text-red-400',
                 },
                 {
-                  label: '待到期验证',
+                  label: '尚无复盘结果',
                   value: profile.trackRecord.pending,
                   tone: 'text-slate-500 dark:text-slate-400',
                 },
@@ -591,14 +534,7 @@ export function LeaderProfileView({
                   >
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                        <span
-                          className={`font-semibold ${VERIFICATION_TEXT_COLORS[vp.verificationStatus]}`}
-                        >
-                          {VERIFICATION_LABELS[vp.verificationStatus]}
-                        </span>
-                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
-                          ·
-                        </span>
+                        <ViewpointEvidenceStatus viewpoint={vp} />
                         <span className="font-medium text-slate-700 dark:text-slate-300">
                           {vp.domainTag}
                         </span>
@@ -606,8 +542,8 @@ export function LeaderProfileView({
                           ·
                         </span>
                         <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          原预测发布于 {formatDateShort(vp.publishedAt)}
-                          {vp.targetYear ? ` → 目标 ${vp.targetYear}` : ''}
+                          原预测发布于 {vp.sourceDateVerified ? formatDateShort(vp.publishedAt) : '信源待核'}
+                          {forecastTarget(vp) && ` → 目标 ${forecastTarget(vp)?.label}`}
                         </span>
                       </div>
 
@@ -629,9 +565,9 @@ export function LeaderProfileView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {vp.verificationEvidenceUrl && (
+                      {publicEvidenceUrl(vp.verificationEvidenceUrl) && (
                         <a
-                          href={vp.verificationEvidenceUrl}
+                          href={vp.verificationEvidenceUrl ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
@@ -652,7 +588,7 @@ export function LeaderProfileView({
                             itemType: 'viewpoint',
                             viewpointId: vp.id,
                             viewpoint: vp,
-                            title: `[${VERIFICATION_LABELS[vp.verificationStatus]}] ${vp.leader.name}：${vp.summary}`,
+                            title: `[${predictionReviewStatus(vp)?.label ?? '复盘记录'}] ${vp.leader.name}：${vp.summary}`,
                             excerpt: `${vp.summary}\n事后复盘：${vp.verificationNote || '无补充说明'}`,
                           })
                         }
@@ -665,6 +601,37 @@ export function LeaderProfileView({
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+
+          <section className="space-y-3" aria-labelledby="recent-statements">
+            <h2 id="recent-statements" className="text-sm font-semibold">
+              {t('近两年言论', 'Statements from the last two years')}
+            </h2>
+            {recentStatements.length > 0 ? (
+              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {recentStatements.map(viewpoint => (
+                  <li key={viewpoint.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectEvidence(viewpoint)}
+                      className="w-full space-y-1 px-4 py-3 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    >
+                      <span className="block text-slate-500 dark:text-slate-400">
+                        <ViewpointDates viewpoint={viewpoint} /> · {viewpoint.sourceCitation || viewpoint.source?.title || viewpoint.domainTag}
+                        {viewpoint.source && ` · ${PLATFORM_LABELS[viewpoint.source.platform]}`}
+                      </span>
+                      <span className="block font-medium">{viewpoint.summary}</span>
+                      <ViewpointEvidenceStatus viewpoint={viewpoint} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t('库内暂无近两年可核对的本人公开言论。已收录的历史资料可在下方查看。',
+                  'No verifiable public statements from this person have been collected for the last two years. See the timeline for archived sources.')}
+              </p>
             )}
           </section>
 
@@ -693,7 +660,7 @@ export function LeaderProfileView({
                   >
                     {d}
                     <span className="font-mono tabular-nums ml-1 opacity-70">
-                      ({profile.evolutionByDomain[d].length}年)
+                      ({profile.evolutionByDomain[d].filter(group => group.year > 0).length}年)
                     </span>
                   </button>
                 ))}
@@ -713,7 +680,7 @@ export function LeaderProfileView({
                   >
                     <div className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                       <span className="font-mono tabular-nums text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {bucket.year} 年
+                        {bucket.year ? `${bucket.year} 年` : '刊期与引文待核'}
                       </span>
                       <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {bucket.viewpoints.length} 条原话
@@ -723,12 +690,13 @@ export function LeaderProfileView({
                     <div className="p-4 space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
                       {bucket.viewpoints.map((vp) => (
                         <div key={vp.id} className="pt-4 first:pt-0 space-y-2">
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                             <span>{VIEWPOINT_TYPE_LABELS[vp.viewpointType]}</span>
                             <span className="font-mono tabular-nums">
-                              {formatDateShort(vp.publishedAt)}
+                              {vp.sourceDateVerified ? formatDateShort(vp.publishedAt) : '信源待核'}
                             </span>
                           </div>
+                          <ViewpointEvidenceStatus viewpoint={vp} />
                           <p className="text-xs font-medium leading-relaxed text-slate-900 dark:text-slate-100">
                             {vp.summary}
                           </p>

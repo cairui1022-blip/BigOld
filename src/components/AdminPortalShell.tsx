@@ -296,7 +296,8 @@ export function AdminPortalShell({
         ) : (
           <AdminClipperView
             leaders={leaders}
-            initialTab={initialTabParam ?? 'skills'}
+            initialTab={initialTabParam && ['skills', 'clipper', 'candidates', 'coverage', 'curate', 'sources'].includes(initialTabParam)
+              ? initialTabParam : 'skills'}
             initialSkillLeaderId={initialLeaderParam}
             onDataChanged={() => setRefreshTick((tick) => tick + 1)}
             onSelectEvidence={setEvidenceVp}

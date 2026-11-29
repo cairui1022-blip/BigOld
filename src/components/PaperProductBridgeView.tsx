@@ -1,3 +1,4 @@
+import { forecastTarget } from '../lib/forecastTimeline.ts';
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookmarkPlus, BookOpen, ExternalLink, Scale } from 'lucide-react';
 import { apiGet } from '../lib/api.ts';
@@ -5,7 +6,6 @@ import { BRIDGE_STAGES, DOMAIN_TAGS } from '../lib/constants.ts';
 import {
   BRIDGE_STAGE_LABELS,
   formatDateShort,
-  HORIZON_LABELS,
 } from '../lib/format.ts';
 import type {
   BridgeStage,
@@ -328,11 +328,7 @@ export function PaperProductBridgeView({
                               </span>
                             </button>
                             <span className="text-[11px] font-mono tabular-nums text-blue-700 dark:text-blue-400 shrink-0">
-                              {vp.timeHorizon !== 'none'
-                                ? HORIZON_LABELS[vp.timeHorizon]
-                                : vp.targetYear
-                                  ? `${vp.targetYear}`
-                                  : '长期'}
+                              {forecastTarget(vp)?.label ?? '无明确期限'}
                             </span>
                           </div>
 

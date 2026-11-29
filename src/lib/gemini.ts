@@ -9,7 +9,7 @@ import {
 } from './prompts.ts';
 import type { LeaderSkillConfig, SynthesisPoint } from '../db/schema.ts';
 import type { LeaderRecord, MatrixHorizon, ViewpointRecord } from '../types/research.ts';
-import { HORIZON_LABELS, HORIZON_TARGET_LABELS } from './format.ts';
+import { formatDateShort, HORIZON_LABELS } from './format.ts';
 
 let sharedClient: GoogleGenAI | null = null;
 
@@ -124,6 +124,7 @@ ${params.rawText}`;
 }
 
 export async function generateEmbedding(text: string): Promise<number[] | null> {
+  if (!process.env.GEMINI_API_KEY) return null;
   try {
     const ai = getGeminiClient();
     const result = await ai.models.embedContent({
@@ -162,18 +163,18 @@ export async function synthesizeHorizonConsensus(params: {
     id: string;
     leaderName: string;
     domainTag: string;
-    targetYear: number | null;
+    targetPeriod?: string;
     summary: string;
     reasoningPremise: string | null;
   }>;
 }): Promise<{ consensus: SynthesisPoint[]; divergence: SynthesisPoint[] }> {
   const ai = getGeminiClient();
-  const horizonLabel = `${HORIZON_LABELS[params.timeHorizon]} (${HORIZON_TARGET_LABELS[params.timeHorizon]})`;
+  const horizonLabel = HORIZON_LABELS[params.timeHorizon];
 
   const contextLines = params.viewpoints
     .map(
       (v, idx) =>
-        `[${idx + 1}] id=${v.id} | 大佬=${v.leaderName} | 赛道=${v.domainTag} | 目标年份=${v.targetYear ?? '未知'} | 观点=${v.summary} | 推演前提=${v.reasoningPremise ?? ''}`
+        `[${idx + 1}] id=${v.id} | 大佬=${v.leaderName} | 赛道=${v.domainTag} | 目标时间=${v.targetPeriod ?? '未知'} | 观点=${v.summary} | 推演前提=${v.reasoningPremise ?? ''}`
     )
     .join('\n');
 
@@ -269,11 +270,19 @@ export async function generateRagAnswer(params: {
   keyTakeaways: string[];
   usedIndices: number[];
 }> {
+  if (!process.env.GEMINI_API_KEY) {
+    const excerpts = params.retrieved.slice(0, 3);
+    return {
+      answer: '本地关键词检索 · 以下为资料摘录，尚未生成 AI 分析。\n\n' +
+        excerpts.map((v,i) => `${v.leaderName}：“${v.evidenceQuote}” [${i + 1}]`).join('\n\n'),
+      keyTakeaways: [], usedIndices: excerpts.map((_,i) => i + 1),
+    };
+  }
   const ai = getGeminiClient();
   const docs = params.retrieved
     .map(
       (r, idx) =>
-        `[${idx + 1}] ${r.leaderName}（${r.leaderCompany}）| 赛道:${r.domainTag} | 目标年份:${r.targetYear ?? '未限定'} | 发布:${r.publishedAt.slice(0, 10)}
+        `[${idx + 1}] ${r.leaderName}（${r.leaderCompany}）| 赛道:${r.domainTag} | 目标年份:${r.targetYear ?? '未限定'} | 发布:${formatDateShort(r.publishedAt)}
 摘要：${r.summary}
 原声证据："${r.evidenceQuote}"`
     )
@@ -348,7 +357,7 @@ export function compileLeaderSkillSystemPrompt(params: {
           .slice(0, 12)
           .map(
             (v, idx) =>
-              `[${idx + 1}] (${v.publishedAt.slice(0, 10)} · ${v.domainTag}${v.targetYear ? ` · 目标${v.targetYear}` : ''}) ${v.summary}\n    原声证据："${v.evidenceQuote}"`
+              `[${idx + 1}] (${formatDateShort(v.publishedAt)} · ${v.domainTag}${v.targetYear ? ` · 目标${v.targetYear}` : ''}) ${v.summary}\n    原声证据："${v.evidenceQuote}"`
           )
           .join('\n')}`
       : '';
@@ -456,7 +465,7 @@ export async function distillLeaderSkillFromViewpoints(params: {
     .slice(0, 15)
     .map(
       (v, i) =>
-        `${i + 1}. [${v.domainTag} | ${v.publishedAt.slice(0, 10)}] ${v.summary}（前提：${v.reasoningPremise ?? '无'}）`
+        `${i + 1}. [${v.domainTag} | ${formatDateShort(v.publishedAt)}] ${v.summary}（前提：${v.reasoningPremise ?? '无'}）`
     )
     .join('\n');
 
@@ -612,7 +621,7 @@ export async function generateWeeklyDigestSummary(params: {
   const ai = getGeminiClient();
   const hlText = params.highlights
     .slice(0, 12)
-    .map((h, i) => `${i + 1}. [${h.publishedAt.slice(0, 10)} · ${h.domainTag}] ${h.leaderName}: ${h.summary}`)
+    .map((h, i) => `${i + 1}. [${formatDateShort(h.publishedAt)} · ${h.domainTag}] ${h.leaderName}: ${h.summary}`)
     .join('\n');
 
   const shiftText = params.shifts
@@ -625,16 +634,16 @@ export async function generateWeeklyDigestSummary(params: {
 
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
-    contents: `请为机构投研用户撰写一份《本周共识偏移简报》执行摘要（不超过 220 字，分 3 个简洁短段落或要点，纯文本不要使用 Markdown 标题号），关注范围：${params.scopeSummary}。
+    contents: `请为机构投研用户撰写一份《本周公开发言简报》执行摘要（不超过 220 字，分 3 个简洁短段落或要点，纯文本不要使用 Markdown 标题号），关注范围：${params.scopeSummary}。
 
-近期核心异动：
+本周公开发言：
 ${hlText || '暂无'}
 
-跨年份态度演变：
+历史发言对照：
 ${shiftText || '暂无'}`,
     config: {
       systemInstruction:
-        '你是顶级科技产业与二级市场首席策略师。风格冷峻克制、高信息密度，专门点出“共识正在悄悄移动的方向”和“最值得警惕的预期差”。',
+        '只总结所给材料。多人覆盖同一赛道只说明共同关注，跨年记录只作背景。逐项描述材料中的具体说法，避免推断共识、分歧或立场变化。',
     },
   });
 

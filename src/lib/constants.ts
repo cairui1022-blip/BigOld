@@ -5,6 +5,13 @@ export const DOMAIN_TAGS = [
   '软件',
   '生活',
   '就业',
+  '半导体与算力基础设施',
+  '电力与电网',
+  '汽车与自动驾驶',
+  '金融与资本配置',
+  '公共政策与治理',
+  '医药与生命科学',
+  '工业制造与物流',
 ] as const;
 
 export type DomainTag = (typeof DOMAIN_TAGS)[number];
@@ -18,6 +25,9 @@ export const LEADER_CATEGORIES = [
   '智能汽车与消费制造',
   '金融投资与宏观',
   '电商互联网与云',
+  '公共政策与治理',
+  '医药与生命科学',
+  '工业制造与物流',
 ] as const;
 
 export type LeaderCategory = (typeof LEADER_CATEGORIES)[number];
@@ -44,7 +54,7 @@ export const TIME_HORIZONS = [
 ] as const;
 export type TimeHorizon = (typeof TIME_HORIZONS)[number];
 
-export const PLATFORMS = ['x', 'youtube', 'paper', 'news', 'manual'] as const;
+export const PLATFORMS = ['x', 'social', 'youtube', 'paper', 'podcast', 'interview', 'filing', 'news', 'manual'] as const;
 export type PlatformType = (typeof PLATFORMS)[number];
 
 export const VERIFICATION_STATUSES = [

@@ -1,3 +1,5 @@
+import { forecastTarget } from '../lib/forecastTimeline.ts';
+import { WorkspaceDialog } from './WorkspaceDialog.tsx';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, Download, ExternalLink, X } from 'lucide-react';
 import { apiGet } from '../lib/api.ts';
@@ -5,7 +7,6 @@ import { DOMAIN_TAGS } from '../lib/constants.ts';
 import {
   formatDateShort,
   formatPkMarkdown,
-  HORIZON_LABELS,
   VIEWPOINT_TYPE_LABELS,
 } from '../lib/format.ts';
 import type {
@@ -52,11 +53,12 @@ export function PkModal({
     setLeaderAId(defaultA);
     setLeaderBId(defaultB);
     setDomainTag(initialDomain || 'all');
-  }, [open, leaders, initialLeaderAId, initialLeaderBId, initialDomain]);
+  }, [open, leaders.length, initialLeaderAId, initialLeaderBId, initialDomain]);
 
   useEffect(() => {
     if (!open || !leaderAId || !leaderBId) return;
     let cancelled = false;
+    setData(null);
     setLoading(true);
     setError(null);
     apiGet<PkComparisonResponse>(
@@ -75,15 +77,6 @@ export function PkModal({
       cancelled = true;
     };
   }, [open, leaderAId, leaderBId, domainTag]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -195,7 +188,7 @@ export function PkModal({
         ctx.fillStyle = '#60A5FA';
         ctx.font = '500 13px "JetBrains Mono", "Noto Sans SC", sans-serif';
         ctx.fillText(
-          `${vp.targetYear ? `目标 ${vp.targetYear}` : '无特定年份'} · ${vp.domainTag} · ${formatDateShort(vp.publishedAt)}`,
+          `${forecastTarget(vp)?.label ?? '无明确期限'} · ${vp.domainTag} · ${vp.sourceDateVerified ? formatDateShort(vp.publishedAt) : '信源待核'}`,
           colX + 16,
           y + 2
         );
@@ -261,11 +254,7 @@ export function PkModal({
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono tabular-nums font-medium text-blue-700 dark:text-blue-400">
-                      {vp.timeHorizon !== 'none'
-                        ? HORIZON_LABELS[vp.timeHorizon]
-                        : vp.targetYear
-                        ? `目标 ${vp.targetYear}`
-                        : '底层信条'}
+                      {forecastTarget(vp)?.label ?? '无明确期限'}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{vp.domainTag}</span>
@@ -273,7 +262,7 @@ export function PkModal({
                     <span>{VIEWPOINT_TYPE_LABELS[vp.viewpointType]}</span>
                   </div>
                   <span className="font-mono tabular-nums shrink-0">
-                    {formatDateShort(vp.publishedAt)}
+                    {vp.sourceDateVerified ? formatDateShort(vp.publishedAt) : '信源待核'}
                   </span>
                 </div>
 
@@ -306,19 +295,13 @@ export function PkModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-black/70 backdrop-blur-[1px]"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="双人观点 PK 对比"
-    >
+    <WorkspaceDialog label="双人观点 PK 对比" className="items-center justify-center p-2 sm:p-4" onClose={onClose}>
       <div
-        className="w-full max-w-5xl max-h-[88vh] bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden"
+        className="w-full max-w-5xl max-h-[96dvh] sm:max-h-[88vh] bg-white dark:bg-[#11141B] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div>
             <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               双人观点 PK 对比
@@ -347,7 +330,7 @@ export function PkModal({
             <button
               onClick={onClose}
               className="p-2 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              aria-label="关闭弹窗"
+              aria-label="关闭 PK 对比"
             >
               <X className="w-4 h-4" />
             </button>
@@ -359,9 +342,10 @@ export function PkModal({
           <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5">
             <select
               value={leaderAId}
-              onChange={(e) => setLeaderAId(e.target.value)}
+              onChange={(e) => { if (e.target.value === leaderBId) setLeaderBId(leaderAId); setLeaderAId(e.target.value); }}
               className="w-full min-w-0 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 truncate"
               aria-label="选择大佬 A"
+              autoFocus
             >
               {leaders.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -380,7 +364,7 @@ export function PkModal({
 
             <select
               value={leaderBId}
-              onChange={(e) => setLeaderBId(e.target.value)}
+              onChange={(e) => { if (e.target.value === leaderAId) setLeaderAId(leaderBId); setLeaderBId(e.target.value); }}
               className="w-full min-w-0 h-9 px-3 text-xs font-medium rounded-md bg-white dark:bg-[#141821] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 truncate"
               aria-label="选择大佬 B"
             >
@@ -442,9 +426,9 @@ export function PkModal({
               <div>{renderColumn(data.leaderA, data.viewpointsA)}</div>
               <div className="md:pl-8">{renderColumn(data.leaderB, data.viewpointsB)}</div>
             </div>
-          ) : null}
+          ) : !error ? <p className="text-xs text-slate-500">请选择两位不同的人物。</p> : null}
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

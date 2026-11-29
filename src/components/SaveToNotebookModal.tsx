@@ -1,3 +1,4 @@
+import { WorkspaceDialog } from './WorkspaceDialog.tsx';
 import React, { useEffect, useState } from 'react';
 import { BookmarkCheck, Loader2, Plus, X } from 'lucide-react';
 import { DOMAIN_TAGS, type DomainTag } from '../lib/constants.ts';
@@ -69,13 +70,7 @@ export function SaveToNotebookModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 dark:bg-black/70 backdrop-blur-[1px]"
-      onClick={closeSaveToNotebook}
-      role="dialog"
-      aria-modal="true"
-      aria-label="收藏到个人研报本"
-    >
+    <WorkspaceDialog label="收藏到个人研报本" className="items-center justify-center p-4" onClose={closeSaveToNotebook}>
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
@@ -205,6 +200,6 @@ export function SaveToNotebookModal() {
           </button>
         </div>
       </form>
-    </div>
+    </WorkspaceDialog>
   );
 }

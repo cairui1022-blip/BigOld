@@ -1,3 +1,5 @@
+import type { ForecastTimeline } from '../lib/forecastTimeline.ts';
+import type { DateDetails } from '../lib/viewpointDates.ts';
 import type { CoreValueItem, LeaderSkillConfig, SynthesisPoint } from '../db/schema.ts';
 import type {
   BridgeStage,
@@ -104,7 +106,11 @@ export interface ViewpointRecord {
   verificationNote: string | null;
   verificationEvidenceUrl: string | null;
   verifiedAt: string | null;
+  createdAt: string;
   publishedAt: string;
+  sourceDateVerified: boolean;
+  sourcePublishedDate: string | null;
+  dateDetails?: DateDetails | null;
   leader: {
     id: string;
     name: string;
@@ -127,6 +133,7 @@ export interface ViewpointRecord {
 
 export interface HorizonMatrixResponse {
   timeHorizon: MatrixHorizon;
+  timeline: ForecastTimeline;
   targetLabel: string;
   leaders: LeaderRecord[];
   domains: DomainTag[];
@@ -148,8 +155,26 @@ export interface TrackRecordSummary {
   calibratedViewpoints: ViewpointRecord[];
 }
 
+export interface LeaderBiographyItem {
+  period: string;
+  description: string;
+  source: { label: string; url: string };
+}
+
+export interface LeaderBiography {
+  career: LeaderBiographyItem[];
+  achievements: LeaderBiographyItem[];
+}
+
+export type LeaderPortraitCredit =
+  | { kind: 'photo'; author: string; license: string; url: string }
+  | { kind: 'illustration'; referenceUrl?: string };
+
 export interface LeaderProfileResponse {
   leader: LeaderRecord;
+  biography: LeaderBiography | null;
+  portraitCredit: LeaderPortraitCredit | null;
+  forecastTimeline: ForecastTimeline;
   roadmap: {
     '1m': ViewpointRecord[];
     '3m': ViewpointRecord[];
@@ -198,9 +223,33 @@ export interface WatchlistConfig {
   updatedAt: string | null;
 }
 
+export type PersonCoverage = {
+  id: string;
+  name: string;
+  nameCn: string | null;
+  category: string;
+  viewpoints: number;
+  recentVerified: number;
+  independentSources: number;
+  platforms: PlatformType[];
+  latestPublishedDate: string | null;
+};
+
+export type CoverageResponse = {
+  from: string;
+  through: string;
+  people: PersonCoverage[];
+};
+
 export interface WeeklyDigestResponse {
   generatedAt: string;
   scopeSummary: string;
+  windowStart: string;
+  timeZone: string;
+  backfilled: ViewpointRecord[];
+  backfilledTotal: number;
+  basicSummary: string;
+  aiAvailable: boolean;
   headline: string;
   attitudeShifts: Array<{
     leaderId: string;
@@ -208,6 +257,7 @@ export interface WeeklyDigestResponse {
     domainTag: DomainTag;
     earlierYear: number;
     laterYear: number;
+    earlierViewpointId: string;
     earlierSummary: string;
     laterSummary: string;
     shiftAnalysis: string;
@@ -237,7 +287,15 @@ export interface NotebookItemRecord {
   viewpoint: ViewpointRecord | null;
 }
 
+export interface NotebookTracking {
+  since: string;
+  leaderIds: string[];
+  domains: DomainTag[];
+  keyword: string;
+}
 export interface ResearchNotebookRecord {
+  tracking?: NotebookTracking | null;
+  readIds?: string[];
   id: string;
   title: string;
   thesisSummary: string | null;
